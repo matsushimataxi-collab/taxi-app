@@ -1,0 +1,2111 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>個人タクシー 運転日報＆単価帯・関東マップ分析アプリ</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Inter & Noto Sans JP -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <!-- Leaflet CSS / JS (関東マップ) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root {
+      --bg-base: #0d0d0f;
+      --bg-card: #16161a;
+      --bg-elevated: #1e1e24;
+      --accent: #f97316;
+      --accent-light: #fb923c;
+      --sales-blue: #60a5fa;
+      --exp-red: #f87171;
+    }
+    body {
+      font-family: 'Inter', 'Noto Sans JP', system-ui, -apple-system, sans-serif;
+      background-color: var(--bg-base);
+      color: #f4f4f5;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .nippo-table th, .nippo-table td {
+      border-color: #27272a;
+    }
+    .leaflet-container {
+      background: #0d0d0f !important;
+      font-family: 'Inter', 'Noto Sans JP', sans-serif !important;
+    }
+    .leaflet-popup-content-wrapper {
+      background: #1e1e24;
+      color: #f4f4f5;
+      border: 1px solid #f97316;
+      border-radius: 12px;
+    }
+    .leaflet-popup-tip { background: #1e1e24; }
+    /* スクロールバー調整 */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #111114; }
+    ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #f97316; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- ヘッダー -->
+  <header class="sticky top-0 z-40 bg-[#16161a]/95 backdrop-blur border-b border-orange-500/30">
+    <div class="max-w-6xl mx-auto px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-[#f97316] to-[#ea580c] flex items-center justify-center shadow-lg shadow-orange-900/40 font-black text-white text-lg">
+          🚕
+        </div>
+        <div>
+          <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white leading-tight">
+            運転日報 <span class="text-[#fb923c]">&amp; 売上・関東マップ</span>
+          </h1>
+          <p class="text-[11px] text-zinc-400 leading-tight" id="header-driver-subtitle">7506 松島 忍 ｜ 個人タクシー専用（7種別）</p>
+        </div>
+      </div>
+
+      <!-- データ管理ボタン群 -->
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button type="button" id="btn-export-csv" class="px-2.5 py-1.5 rounded-lg bg-[#1e1e24] hover:bg-zinc-700 border border-zinc-700 text-[11px] sm:text-xs font-bold text-[#60a5fa] transition">
+          ⬇ CSV書き出し
+        </button>
+        <label class="px-2.5 py-1.5 rounded-lg bg-[#1e1e24] hover:bg-zinc-700 border border-zinc-700 text-[11px] sm:text-xs font-bold text-[#fb923c] transition cursor-pointer">
+          ⬆ CSV読込
+          <input type="file" id="input-import-csv" accept=".csv,text/csv" class="hidden" />
+        </label>
+        <button type="button" id="btn-clear-data" class="px-2.5 py-1.5 rounded-lg bg-[#1e1e24] hover:bg-red-950/60 border border-red-500/40 text-[11px] sm:text-xs font-bold text-[#f87171] transition">
+          🗑 サンプル消去
+        </button>
+      </div>
+    </div>
+
+    <!-- 4タブナビゲーション -->
+    <nav class="max-w-6xl mx-auto px-2 sm:px-4 flex gap-1 overflow-x-auto pb-1.5" aria-label="メインタブ">
+      <button type="button" data-tab="nippo" class="tab-btn flex-1 min-w-[82px] px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition border">
+        📋 運転日報
+      </button>
+      <button type="button" data-tab="calendar" class="tab-btn flex-1 min-w-[82px] px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition border">
+        📅 カレンダー
+      </button>
+      <button type="button" data-tab="analysis" class="tab-btn flex-1 min-w-[92px] px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition border">
+        📊 単価帯・分析
+      </button>
+      <button type="button" data-tab="yoy" class="tab-btn flex-1 min-w-[96px] px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition border">
+        📈 前年比・3年比
+      </button>
+      <button type="button" data-tab="map" class="tab-btn flex-1 min-w-[86px] px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition border">
+        🗺️ 関東マップ
+      </button>
+    </nav>
+  </header>
+
+  <!-- メインコンテンツ -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-4 pb-28 space-y-4">
+
+    <!-- ==================== タブ1：運転日報 ==================== -->
+    <section id="tab-nippo" class="space-y-4">
+
+      <!-- 日報ヘッダー情報カード -->
+      <div class="bg-[#16161a] border border-zinc-800 rounded-2xl p-3 sm:p-4 space-y-3 shadow-xl">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2.5">
+          <div class="flex items-center gap-2">
+            <span class="px-2.5 py-1 rounded-lg bg-[#f97316]/20 border border-[#f97316]/50 text-[#fb923c] text-xs font-extrabold">運転日報</span>
+            <span id="nippo-weekday-badge" class="text-sm font-bold text-white"></span>
+          </div>
+          <div class="flex flex-wrap items-center gap-3 text-xs sm:text-sm tabular-nums">
+            <span>稼働時間: <strong id="calc-work-time" class="text-[#fb923c]">7:00</strong></span>
+            <span>運賃計: <strong id="header-sales-total" class="text-[#60a5fa]">28,100円</strong></span>
+            <span>経費計: <strong id="header-expense-total" class="text-[#f87171]">0円</strong></span>
+          </div>
+        </div>
+        <!-- 当日の前年比・過去3年平均比 コンパクトバッジ -->
+        <div id="nippo-yoy-strip" class="flex flex-wrap items-center gap-2 text-[11px] sm:text-xs tabular-nums pt-0.5"></div>
+
+        <!-- 本日の予測売上パネル（3カード＋進捗バー） -->
+        <div id="nippo-forecast-panel" class="mt-2 pt-3 border-t border-zinc-800 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded-lg bg-[#f97316]/20 border border-[#f97316]/50 text-[#fb923c] text-[11px] font-extrabold">本日の予測売上</span>
+              <span class="text-[11px] text-zinc-400">出庫・明細・目標から自動計算</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 text-[11px] text-zinc-300">
+              <label class="inline-flex items-center gap-1">
+                経過(h)
+                <input type="number" id="forecast-elapsed-hours" step="0.5" min="0" placeholder="自動" class="w-16 bg-[#1e1e24] border border-zinc-700 rounded-lg px-2 py-1 text-xs font-bold text-white tabular-nums focus:outline-none focus:border-[#f97316]" />
+              </label>
+              <label class="inline-flex items-center gap-1">
+                予定(h)
+                <input type="number" id="forecast-planned-hours" step="0.5" min="0.5" value="7" class="w-16 bg-[#1e1e24] border border-zinc-700 rounded-lg px-2 py-1 text-xs font-bold text-white tabular-nums focus:outline-none focus:border-[#f97316]" />
+              </label>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 tabular-nums">
+            <div class="bg-[#0d0d0f] border border-zinc-800 rounded-xl p-2.5">
+              <div class="text-[11px] text-zinc-400">① 過去データ予測（目安）</div>
+              <div id="fc-hist-val" class="text-lg font-extrabold text-[#fb923c] mt-0.5">-</div>
+              <div id="fc-hist-meta" class="text-[10px] text-zinc-400 mt-0.5 leading-snug">-</div>
+            </div>
+            <div class="bg-[#0d0d0f] border border-blue-500/30 rounded-xl p-2.5">
+              <div class="text-[11px] text-[#60a5fa]">② リアルタイム着地予測</div>
+              <div id="fc-live-val" class="text-lg font-extrabold text-[#60a5fa] mt-0.5">-</div>
+              <div id="fc-live-meta" class="text-[10px] text-zinc-400 mt-0.5 leading-snug">-</div>
+            </div>
+            <div class="bg-[#0d0d0f] border border-emerald-500/30 rounded-xl p-2.5">
+              <div class="text-[11px] text-emerald-300">③ 月間目標クリア目安</div>
+              <div id="fc-goal-val" class="text-lg font-extrabold text-emerald-400 mt-0.5">-</div>
+              <div id="fc-goal-meta" class="text-[10px] text-zinc-400 mt-0.5 leading-snug">-</div>
+            </div>
+          </div>
+
+          <!-- 過去データ予測に対する進捗バー -->
+          <div class="bg-[#0d0d0f] border border-zinc-800 rounded-xl p-2.5 space-y-1.5 tabular-nums">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span class="text-zinc-300 font-bold">過去データ予測に対する現在の達成度</span>
+              <span id="fc-progress-label" class="font-bold text-[#fb923c]">-</span>
+            </div>
+            <div class="w-full h-2.5 rounded-full bg-zinc-800 overflow-hidden">
+              <div id="fc-progress-bar" class="h-full bg-gradient-to-r from-[#f97316] to-[#fb923c] rounded-full transition-all duration-300" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">日付</label>
+            <input type="date" id="nippo-date" class="w-full bg-[#1e1e24] border border-zinc-700 rounded-xl px-2.5 py-2 text-sm text-white focus:outline-none focus:border-[#f97316]" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">氏名又は名称</label>
+            <input type="text" id="nippo-driver" value="7506 松島 忍" class="w-full bg-[#1e1e24] border border-zinc-700 rounded-xl px-2.5 py-2 text-sm text-white focus:outline-none focus:border-[#f97316]" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">天候</label>
+            <select id="nippo-weather" class="w-full bg-[#1e1e24] border border-zinc-700 rounded-xl px-2.5 py-2 text-sm text-white focus:outline-none focus:border-[#f97316]">
+              <option value="晴">晴</option>
+              <option value="曇">曇</option>
+              <option value="雨">雨</option>
+              <option value="雪">雪</option>
+              <option value="">（未入力）</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">出庫時刻</label>
+            <input type="time" id="nippo-start-time" value="19:00" class="w-full bg-[#1e1e24] border border-zinc-700 rounded-xl px-2.5 py-2 text-sm text-white focus:outline-none focus:border-[#f97316]" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">入庫時刻</label>
+            <input type="time" id="nippo-end-time" value="02:00" class="w-full bg-[#1e1e24] border border-zinc-700 rounded-xl px-2.5 py-2 text-sm text-white focus:outline-none focus:border-[#f97316]" />
+          </div>
+        </div>
+      </div>
+
+      <!-- 明細追加・編集フォーム -->
+      <div class="bg-[#16161a] border border-orange-500/40 rounded-2xl p-3 sm:p-4 space-y-3 shadow-xl">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm font-extrabold text-[#fb923c]" id="form-mode-title">＋ 乗車明細を追加</h2>
+          <button type="button" id="btn-cancel-edit" class="hidden px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-300">編集をキャンセル</button>
+        </div>
+
+        <!-- 人員 & 乗車種別（7分類）ワンタップ -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+          <div class="lg:col-span-3">
+            <span class="block text-[11px] text-zinc-400 mb-1">人員（ワンタップ）</span>
+            <div class="flex gap-1.5" id="pax-btn-group">
+              <button type="button" data-pax="1" class="pax-btn flex-1 py-2 rounded-xl text-sm font-bold border transition">1人</button>
+              <button type="button" data-pax="2" class="pax-btn flex-1 py-2 rounded-xl text-sm font-bold border transition">2人</button>
+              <button type="button" data-pax="3" class="pax-btn flex-1 py-2 rounded-xl text-sm font-bold border transition">3人</button>
+              <button type="button" data-pax="4" class="pax-btn flex-1 py-2 rounded-xl text-sm font-bold border transition">4人</button>
+            </div>
+          </div>
+          <div class="lg:col-span-9">
+            <div class="flex items-center justify-between gap-2 mb-1">
+              <span class="text-[11px] text-zinc-400">乗車種別（7分類・ワンタップ）</span>
+              <span id="auto-type-hint" class="text-[11px] text-[#fb923c] hidden"></span>
+            </div>
+            <div class="flex flex-wrap gap-1.5" id="type-btn-group">
+              <button type="button" data-type="流し" class="type-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-bold border transition">流し</button>
+              <button type="button" data-type="駅出し" class="type-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-bold border transition">駅出し</button>
+              <button type="button" data-type="Uber一般" class="type-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-bold border transition">Uber一般</button>
+              <button type="button" data-type="Uber予約" class="type-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-bold border transition">Uber予約</button>
+              <button type="button" data-type="Sライド" class="type-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-bold border transition">Sライド</button>
+              <button type="button" data-type="無線" class="type-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-bold border transition">無線</button>
+              <button type="button" data-type="個人予約" class="type-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-bold border transition">個人予約</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 乗車地・降車地（Googleマップ標準リンク付き） -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <label for="trip-pickup" class="text-[11px] text-zinc-400">乗車地</label>
+              <a id="link-pickup-gmap" href="https://www.google.com/maps" target="_blank" rel="noopener noreferrer" class="gmap-anchor text-[11px] font-bold text-[#38bdf8] hover:underline">
+                📍 Googleマップで開く
+              </a>
+            </div>
+            <input type="text" id="trip-pickup" list="spot-datalist" placeholder="例：関内、汐入町、大船、横須賀中央" class="w-full bg-[#1e1e24] border border-zinc-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#f97316]" />
+            <div class="flex flex-wrap gap-1" id="pickup-chips"></div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <label for="trip-dropoff" class="text-[11px] text-zinc-400">降車地</label>
+              <a id="link-dropoff-gmap" href="https://www.google.com/maps" target="_blank" rel="noopener noreferrer" class="gmap-anchor text-[11px] font-bold text-[#38bdf8] hover:underline">
+                📍 Googleマップで開く
+              </a>
+            </div>
+            <input type="text" id="trip-dropoff" list="spot-datalist" placeholder="例：藤沢市羽鳥、大滝町、平戸" class="w-full bg-[#1e1e24] border border-zinc-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#f97316]" />
+            <div class="flex flex-wrap gap-1" id="dropoff-chips"></div>
+          </div>
+        </div>
+        <datalist id="spot-datalist"></datalist>
+
+        <!-- Googleマップ共有URL/場所名クイック反映欄 -->
+        <div class="bg-[#0d0d0f] border border-orange-500/30 rounded-xl p-2.5 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-[11px] font-bold text-[#fb923c]">📍 知らない場所・Googleマップ共有URL/場所名をすぐ反映</span>
+            <a id="gmap-open-route" href="https://www.google.com/maps" target="_blank" rel="noopener noreferrer" class="gmap-anchor px-3 py-1 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/50 text-[11px] font-bold text-[#38bdf8] transition inline-flex items-center">
+              🚗 ルート（乗車→降車）をGoogleマップ検索
+            </a>
+          </div>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input type="text" id="gmap-quick-input" placeholder="GoogleマップURL（/maps/place/... @lat,lng）や場所名を貼付" class="flex-1 bg-[#1e1e24] border border-zinc-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#f97316]" />
+            <div class="flex gap-1.5 shrink-0">
+              <button type="button" id="gmap-set-pickup" class="px-3 py-2 rounded-xl bg-[#f97316] hover:bg-[#ea580c] text-white text-xs font-bold transition">乗車地に</button>
+              <button type="button" id="gmap-set-dropoff" class="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-orange-300 text-xs font-bold transition">降車地に</button>
+              <a id="gmap-search-raw" href="https://www.google.com/maps" target="_blank" rel="noopener noreferrer" class="gmap-anchor px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-bold text-zinc-200 transition inline-flex items-center">検索</a>
+            </div>
+          </div>
+          <p id="gmap-quick-status" class="text-[10px] text-zinc-400">URL内の緯度経度（@lat,lng / !3d...!4d...）があれば関東マップの座標辞書にも自動保存します。</p>
+        </div>
+
+        <!-- 降車時刻・運賃・経費・備考 -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">降車時刻</label>
+            <input type="time" id="trip-time" class="w-full bg-[#1e1e24] border border-zinc-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#f97316]" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-[#60a5fa] font-bold mb-1">運賃 (円)</label>
+            <input type="number" id="trip-fare" min="0" step="10" placeholder="例：14400" class="w-full bg-[#1e1e24] border border-blue-500/50 rounded-xl px-3 py-2.5 text-sm font-bold text-[#60a5fa] tabular-nums focus:outline-none focus:border-[#60a5fa]" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-[#f87171] font-bold mb-1">経費 (円)</label>
+            <input type="number" id="trip-expense" min="0" step="10" placeholder="0" class="w-full bg-[#1e1e24] border border-red-500/40 rounded-xl px-3 py-2.5 text-sm font-bold text-[#f87171] tabular-nums focus:outline-none focus:border-[#f87171]" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">備考（略語で種別自動提案）</label>
+            <input type="text" id="trip-note" placeholder="UA / UR / ス / チー 600 / pay" class="w-full bg-[#1e1e24] border border-zinc-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#f97316]" />
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1" id="note-chips"></div>
+          <button type="button" id="btn-save-trip" class="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-[#f97316] to-[#ea580c] hover:from-[#fb923c] hover:to-[#f97316] text-white font-extrabold text-sm shadow-lg shadow-orange-900/40 transition">
+            日報に追加する
+          </button>
+        </div>
+      </div>
+
+      <!-- 運転日報テーブル（1〜25回表示） -->
+      <div class="bg-[#16161a] border border-zinc-800 rounded-2xl overflow-hidden shadow-xl">
+        <div class="px-3 sm:px-4 py-2.5 bg-[#1e1e24] border-b border-zinc-800 flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-sm font-extrabold text-white">乗車明細一覧 <span class="text-xs font-normal text-zinc-400">（最大25行・9,000円以上は★ハイライト）</span></h3>
+          <label class="inline-flex items-center gap-1.5 text-xs text-zinc-300 cursor-pointer">
+            <input type="checkbox" id="toggle-empty-rows" class="accent-[#f97316] rounded" />
+            空行も25行まで表示
+          </label>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="nippo-table w-full text-xs sm:text-sm border-collapse min-w-[740px]">
+            <thead class="bg-[#0d0d0f] text-zinc-400">
+              <tr>
+                <th class="py-2 px-2 border-b text-center w-11">回数</th>
+                <th class="py-2 px-2 border-b text-center w-11">人員</th>
+                <th class="py-2 px-2 border-b text-left">乗車地</th>
+                <th class="py-2 px-2 border-b text-left">降車地</th>
+                <th class="py-2 px-2 border-b text-center w-16">降車時刻</th>
+                <th class="py-2 px-2 border-b text-center w-24">種別</th>
+                <th class="py-2 px-2 border-b text-right w-24 text-[#60a5fa]">運賃(円)</th>
+                <th class="py-2 px-2 border-b text-left w-32">備考</th>
+                <th class="py-2 px-2 border-b text-center w-24">操作</th>
+              </tr>
+            </thead>
+            <tbody id="nippo-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 休憩・日報備考 -->
+      <div class="bg-[#16161a] border border-zinc-800 rounded-2xl p-3 sm:p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label class="block text-[11px] text-zinc-400 mb-1">休憩場所</label>
+          <input type="text" id="nippo-break-place" placeholder="例：大黒PA、自宅など" class="w-full bg-[#1e1e24] border border-zinc-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-[#f97316]" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-zinc-400 mb-1">休憩時間</label>
+          <input type="text" id="nippo-break-time" placeholder="例：00:30〜01:00" class="w-full bg-[#1e1e24] border border-zinc-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-[#f97316]" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-zinc-400 mb-1">日報備考</label>
+          <input type="text" id="nippo-general-note" placeholder="メモ・イベント・交通状況など" class="w-full bg-[#1e1e24] border border-zinc-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-[#f97316]" />
+        </div>
+      </div>
+
+      <!-- 下部メーター・集計パネル（画像再現グリッド） -->
+      <div class="bg-[#16161a] border border-zinc-800 rounded-2xl p-3 sm:p-4 space-y-3 shadow-xl">
+        <h3 class="text-sm font-extrabold text-[#fb923c] border-b border-zinc-800 pb-2">メーター・自動集計パネル</h3>
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs sm:text-sm tabular-nums">
+          <div class="bg-[#1e1e24] rounded-xl p-2.5 border border-emerald-500/40">
+            <label class="block text-[11px] text-emerald-300 font-bold mb-1">入庫メーター (km)</label>
+            <input type="number" id="meter-end" class="w-full bg-[#0d0d0f] border border-zinc-700 rounded-lg px-2 py-1.5 font-bold text-white" />
+          </div>
+          <div class="bg-[#1e1e24] rounded-xl p-2.5 border border-zinc-700">
+            <label class="block text-[11px] text-zinc-400 mb-1">稼働時間（自動）</label>
+            <div id="grid-work-time" class="text-lg font-extrabold text-[#fb923c] pt-0.5">7:00</div>
+          </div>
+          <div class="bg-[#1e1e24] rounded-xl p-2.5 border border-blue-500/40">
+            <label class="block text-[11px] text-[#60a5fa] font-bold mb-1">距離収入（自動）</label>
+            <div id="grid-dist-income" class="text-lg font-extrabold text-[#60a5fa] pt-0.5">219.5 円</div>
+          </div>
+
+          <div class="bg-[#1e1e24] rounded-xl p-2.5 border border-zinc-700">
+            <label class="block text-[11px] text-zinc-400 mb-1">出庫メーター (km)</label>
+            <input type="number" id="meter-start" class="w-full bg-[#0d0d0f] border border-zinc-700 rounded-lg px-2 py-1.5 font-bold text-white" />
+          </div>
+          <div class="bg-[#1e1e24] rounded-xl p-2.5 border border-blue-500/40">
+            <label class="block text-[11px] text-[#60a5fa] font-bold mb-1">運賃収入（自動）</label>
+            <div id="grid-total-fare" class="text-lg font-extrabold text-[#60a5fa] pt-0.5">28,100 円</div>
+          </div>
+          <div class="bg-[#1e1e24] rounded-xl p-2.5 border border-blue-500/40">
+            <label class="block text-[11px] text-[#60a5fa] font-bold mb-1">実車率（自動）</label>
+            <div id="grid-occupancy" class="text-lg font-extrabold text-[#60a5fa] pt-0.5">34.3 %</div>
+          </div>
+
+          <div class="bg-[#1e1e24] rounded-xl p-2.5 border border-blue-500/40">
+            <label class="block text-[11px] text-blue-300 mb-1">全走行距離（自動）</label>
+            <div id="grid-total-dist" class="text-lg font-extrabold text-white pt-0.5">157 km</div>
+          </div>
+          <div class="bg-[#1e1e24] rounded-xl p-2.5 border border-zinc-700">
+            <label class="block text-[11px] text-zinc-400 mb-1">営業距離 (km)</label>
+            <input type="number" id="meter-biz-dist" step="0.1" class="w-full bg-[#0d0d0f] border border-zinc-700 rounded-lg px-2 py-1.5 font-bold text-white" />
+          </div>
+          <div class="bg-[#1e1e24] rounded-xl p-2.5 border border-zinc-700">
+            <label class="block text-[11px] text-zinc-400 mb-1">燃料消費 (L)</label>
+            <input type="number" id="meter-fuel" step="0.1" placeholder="任意" class="w-full bg-[#0d0d0f] border border-zinc-700 rounded-lg px-2 py-1.5 font-bold text-white" />
+          </div>
+
+          <div class="bg-[#1e1e24] rounded-xl p-2.5 border border-zinc-700">
+            <label class="block text-[11px] text-zinc-400 mb-1">自家使用・回送 (km)</label>
+            <input type="number" id="meter-private-dist" class="w-full bg-[#0d0d0f] border border-zinc-700 rounded-lg px-2 py-1.5 font-bold text-white" />
+          </div>
+          <div class="bg-[#1e1e24] rounded-xl p-2.5 border border-blue-500/40">
+            <label class="block text-[11px] text-blue-300 mb-1">乗車回数（自動）</label>
+            <div id="grid-ride-count" class="text-lg font-extrabold text-white pt-0.5">7 回</div>
+          </div>
+          <div class="bg-[#1e1e24] rounded-xl p-2.5 border border-red-500/40">
+            <label class="block text-[11px] text-[#f87171] font-bold mb-1">経費合計（自動）</label>
+            <div id="grid-total-expense" class="text-lg font-extrabold text-[#f87171] pt-0.5">0 円</div>
+          </div>
+
+          <div class="bg-[#1e1e24] rounded-xl p-2.5 border border-blue-500/40">
+            <label class="block text-[11px] text-blue-300 mb-1">差引距離（自動）</label>
+            <div id="grid-net-dist" class="text-lg font-extrabold text-white pt-0.5">128 km</div>
+          </div>
+          <div class="bg-[#1e1e24] rounded-xl p-2.5 border border-blue-500/40 col-span-1 sm:col-span-2">
+            <label class="block text-[11px] text-blue-300 mb-1">乗車人員（自動）</label>
+            <div id="grid-pax-total" class="text-lg font-extrabold text-white pt-0.5">8 人</div>
+          </div>
+        </div>
+
+        <!-- メーター指数行 -->
+        <div class="pt-2 border-t border-zinc-800">
+          <div class="text-xs font-bold text-zinc-400 mb-2">メーター指数</div>
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            <div class="bg-[#0d0d0f] border border-zinc-700 rounded-xl p-2">
+              <label class="block text-[10px] text-zinc-400">走行距離 (km)</label>
+              <input type="number" id="idx-total-dist" step="0.1" class="w-full bg-transparent font-bold text-sm text-white focus:outline-none tabular-nums" />
+            </div>
+            <div class="bg-[#0d0d0f] border border-zinc-700 rounded-xl p-2">
+              <label class="block text-[10px] text-zinc-400">営業距離 (km)</label>
+              <input type="number" id="idx-biz-dist" step="0.1" class="w-full bg-transparent font-bold text-sm text-white focus:outline-none tabular-nums" />
+            </div>
+            <div class="bg-[#0d0d0f] border border-blue-500/40 rounded-xl p-2">
+              <label class="block text-[10px] text-[#60a5fa]">回数（自動）</label>
+              <div id="idx-count" class="font-bold text-sm text-[#60a5fa] tabular-nums">7 回</div>
+            </div>
+            <div class="bg-[#0d0d0f] border border-zinc-700 rounded-xl p-2">
+              <label class="block text-[10px] text-zinc-400">爾後 (回)</label>
+              <input type="number" id="idx-after" class="w-full bg-transparent font-bold text-sm text-white focus:outline-none tabular-nums" />
+            </div>
+            <div class="bg-[#0d0d0f] border border-zinc-700 rounded-xl p-2">
+              <label class="block text-[10px] text-zinc-400">迎車 (%)</label>
+              <input type="number" id="idx-pickup-rate" step="0.1" class="w-full bg-transparent font-bold text-sm text-white focus:outline-none tabular-nums" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== タブ2：カレンダー ==================== -->
+    <section id="tab-calendar" class="hidden space-y-4">
+      <div class="bg-[#16161a] border border-zinc-800 rounded-2xl p-3 sm:p-4 shadow-xl space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <button type="button" id="cal-prev" class="px-3 py-1.5 rounded-xl bg-[#1e1e24] hover:bg-zinc-700 border border-zinc-700 font-bold text-sm">◀</button>
+            <h2 id="cal-month-label" class="text-base sm:text-lg font-extrabold text-white tabular-nums">2026年12月</h2>
+            <button type="button" id="cal-next" class="px-3 py-1.5 rounded-xl bg-[#1e1e24] hover:bg-zinc-700 border border-zinc-700 font-bold text-sm">▶</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-3 text-xs tabular-nums">
+            <span class="text-[#60a5fa] font-bold">青字=売上</span>
+            <span class="text-[#f87171] font-bold">赤字=経費</span>
+            <span class="text-[#fb923c] font-bold">★=9,000円以上あり</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-7 text-center text-xs font-bold pb-1 border-b border-zinc-800">
+          <div class="text-red-400">日</div>
+          <div class="text-zinc-300">月</div>
+          <div class="text-zinc-300">火</div>
+          <div class="text-zinc-300">水</div>
+          <div class="text-zinc-300">木</div>
+          <div class="text-zinc-300">金</div>
+          <div class="text-blue-400">土</div>
+        </div>
+
+        <div id="cal-grid" class="grid grid-cols-7 gap-1 sm:gap-1.5"></div>
+      </div>
+
+      <div id="cal-detail-card" class="bg-[#16161a] border border-zinc-800 rounded-2xl p-3 sm:p-4 shadow-xl space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 id="cal-detail-title" class="text-sm sm:text-base font-extrabold text-white">日付をタップして詳細を確認</h3>
+          <button type="button" id="btn-open-selected-nippo" class="hidden px-3.5 py-2 rounded-xl bg-[#f97316] hover:bg-[#ea580c] text-white text-xs font-bold transition">
+            📋 この日の日報を開く
+          </button>
+        </div>
+        <div id="cal-detail-body" class="text-xs sm:text-sm text-zinc-400">カレンダー内の日付を押すと、その日の売上明細・経費・メーター集計が表示されます。</div>
+      </div>
+    </section>
+
+    <!-- ==================== タブ3：単価帯・分析 ==================== -->
+    <section id="tab-analysis" class="hidden space-y-4">
+      <!-- 月間目標ペース計算 & 前月比較 -->
+      <div class="bg-[#16161a] border border-orange-500/40 rounded-2xl p-3 sm:p-4 shadow-xl space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm font-extrabold text-[#fb923c]">🎯 月間目標 ＆ 残り営業日ペース計算（前月比較付き）</h2>
+          <span id="prev-month-compare" class="text-xs font-bold text-zinc-300 tabular-nums"></span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">月間目標売上 (円)</label>
+            <input type="number" id="goal-monthly" value="800000" step="10000" class="w-full bg-[#1e1e24] border border-zinc-700 rounded-xl px-3 py-2 text-sm font-bold text-white tabular-nums" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">残り営業日数 (日)</label>
+            <input type="number" id="goal-rem-days" value="10" min="1" class="w-full bg-[#1e1e24] border border-zinc-700 rounded-xl px-3 py-2 text-sm font-bold text-white tabular-nums" />
+          </div>
+          <div class="bg-[#0d0d0f] border border-zinc-800 rounded-xl p-2.5">
+            <div class="text-[11px] text-zinc-400">現在累計 / あと必要</div>
+            <div id="goal-progress-text" class="text-sm font-extrabold text-[#60a5fa] tabular-nums">-</div>
+          </div>
+          <div class="bg-[#0d0d0f] border border-orange-500/40 rounded-xl p-2.5">
+            <div class="text-[11px] text-[#fb923c]">1日あたり必要ペース</div>
+            <div id="goal-daily-pace" class="text-base font-extrabold text-[#fb923c] tabular-nums">-</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 7種別ごとの集計表＆グラフ -->
+      <div class="bg-[#16161a] border border-zinc-800 rounded-2xl p-3 sm:p-4 shadow-xl space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm font-extrabold text-white">🚕 乗車種別（7分類）別 売上・平均単価・9,000円以上比率</h2>
+          <span class="text-[11px] text-zinc-400">タップすると関東マップの種別フィルターにも反映</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs sm:text-sm border-collapse min-w-[540px] tabular-nums">
+            <thead class="bg-[#0d0d0f] text-zinc-400">
+              <tr>
+                <th class="py-2 px-2.5 border-b border-zinc-800 text-left">種別</th>
+                <th class="py-2 px-2.5 border-b border-zinc-800 text-right">件数</th>
+                <th class="py-2 px-2.5 border-b border-zinc-800 text-right text-[#60a5fa]">売上合計</th>
+                <th class="py-2 px-2.5 border-b border-zinc-800 text-right">平均単価</th>
+                <th class="py-2 px-2.5 border-b border-zinc-800 text-right text-[#fb923c]">★9,000円+比率</th>
+                <th class="py-2 px-2.5 border-b border-zinc-800 text-left w-36">構成比</th>
+              </tr>
+            </thead>
+            <tbody id="type-stats-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 単価帯5区分セレクター -->
+      <div class="bg-[#16161a] border border-zinc-800 rounded-2xl p-3 sm:p-4 shadow-xl space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm font-extrabold text-white">💰 単価帯別 乗車地ランキング</h2>
+          <span id="band-summary-badge" class="text-xs font-bold text-[#fb923c] tabular-nums"></span>
+        </div>
+        <div class="flex flex-wrap gap-1.5" id="band-btn-group">
+          <button type="button" data-band="under1000" class="band-btn px-3 py-2 rounded-xl text-xs font-bold border transition">1,000円未満</button>
+          <button type="button" data-band="1000_2999" class="band-btn px-3 py-2 rounded-xl text-xs font-bold border transition">1,000〜2,999円</button>
+          <button type="button" data-band="3000_4999" class="band-btn px-3 py-2 rounded-xl text-xs font-bold border transition">3,000〜4,999円</button>
+          <button type="button" data-band="5000_8999" class="band-btn px-3 py-2 rounded-xl text-xs font-bold border transition">5,000〜8,999円</button>
+          <button type="button" data-band="9000plus" class="band-btn px-3 py-2 rounded-xl text-xs font-bold border transition">★ 9,000円以上</button>
+        </div>
+
+        <div id="band-ranking-list" class="space-y-2 pt-1"></div>
+      </div>
+
+      <!-- 曜日別・週別平均売上 -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="bg-[#16161a] border border-zinc-800 rounded-2xl p-3 sm:p-4 shadow-xl space-y-2.5">
+          <h3 class="text-sm font-extrabold text-white">曜日別 平均売上</h3>
+          <div id="dow-avg-bars" class="space-y-2"></div>
+        </div>
+        <div class="bg-[#16161a] border border-zinc-800 rounded-2xl p-3 sm:p-4 shadow-xl space-y-2.5">
+          <h3 class="text-sm font-extrabold text-white">月内の週別（第1〜第5週）平均売上</h3>
+          <div id="week-avg-bars" class="space-y-2"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== タブ：前年比・3年比 ==================== -->
+    <section id="tab-yoy" class="hidden space-y-4">
+      <!-- 対象年・月・日セレクター -->
+      <div class="bg-[#16161a] border border-orange-500/40 rounded-2xl p-3 sm:p-4 shadow-xl flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-sm sm:text-base font-extrabold text-[#fb923c]">📈 前年比・過去3年平均比ダッシュボード</h2>
+          <p class="text-[11px] text-zinc-400">毎日（同日）・毎月（同月）・毎年の売上を前年（Y-1）および過去3年平均（Y-1〜Y-3）と比較します</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <label class="text-zinc-400">比較基準日</label>
+          <input type="date" id="yoy-ref-date" class="bg-[#1e1e24] border border-zinc-700 rounded-xl px-2.5 py-1.5 text-white font-bold tabular-nums focus:outline-none focus:border-[#f97316]" />
+          <button type="button" id="yoy-sync-current" class="px-2.5 py-1.5 rounded-xl bg-orange-500/20 hover:bg-orange-500/35 border border-[#f97316]/50 text-[#fb923c] font-bold transition">日報の日付に合わせる</button>
+        </div>
+      </div>
+
+      <!-- 1. 毎日の前年比・過去3年比 -->
+      <div class="bg-[#16161a] border border-zinc-800 rounded-2xl p-3 sm:p-4 shadow-xl space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2">
+          <h3 id="yoy-daily-title" class="text-sm font-extrabold text-white">毎日の比較</h3>
+          <span id="yoy-daily-badge" class="text-xs font-bold text-zinc-400 tabular-nums"></span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 tabular-nums">
+          <div class="bg-[#0d0d0f] border border-zinc-800 rounded-xl p-3">
+            <div class="text-[11px] text-zinc-400">当年同日売上</div>
+            <div id="yoy-daily-cur" class="text-xl font-extrabold text-[#60a5fa] mt-0.5">-</div>
+            <div id="yoy-daily-cur-meta" class="text-[11px] text-zinc-400 mt-0.5">-</div>
+          </div>
+          <div class="bg-[#0d0d0f] border border-zinc-800 rounded-xl p-3">
+            <div class="text-[11px] text-zinc-400">前年比（Y-1同日）</div>
+            <div id="yoy-daily-prev" class="text-lg font-extrabold mt-0.5">-</div>
+            <div id="yoy-daily-prev-sub" class="text-[11px] text-zinc-400 mt-0.5">-</div>
+          </div>
+          <div class="bg-[#0d0d0f] border border-orange-500/30 rounded-xl p-3">
+            <div class="text-[11px] text-[#fb923c]">過去3年平均比</div>
+            <div id="yoy-daily-3y" class="text-lg font-extrabold mt-0.5">-</div>
+            <div id="yoy-daily-3y-sub" class="text-[11px] text-zinc-400 mt-0.5">-</div>
+          </div>
+        </div>
+        <div id="yoy-daily-bars" class="space-y-2 pt-1"></div>
+      </div>
+
+      <!-- 2. 毎月の前年比・過去3年比 -->
+      <div class="bg-[#16161a] border border-zinc-800 rounded-2xl p-3 sm:p-4 shadow-xl space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2">
+          <h3 id="yoy-monthly-title" class="text-sm font-extrabold text-white">毎月の比較</h3>
+          <span id="yoy-monthly-badge" class="text-xs font-bold text-zinc-400 tabular-nums"></span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 tabular-nums">
+          <div class="bg-[#0d0d0f] border border-zinc-800 rounded-xl p-3">
+            <div class="text-[11px] text-zinc-400">当年同月売上</div>
+            <div id="yoy-monthly-cur" class="text-xl font-extrabold text-[#60a5fa] mt-0.5">-</div>
+            <div id="yoy-monthly-cur-meta" class="text-[11px] text-zinc-400 mt-0.5">-</div>
+          </div>
+          <div class="bg-[#0d0d0f] border border-zinc-800 rounded-xl p-3">
+            <div class="text-[11px] text-zinc-400">前年比（Y-1同月）</div>
+            <div id="yoy-monthly-prev" class="text-lg font-extrabold mt-0.5">-</div>
+            <div id="yoy-monthly-prev-sub" class="text-[11px] text-zinc-400 mt-0.5">-</div>
+          </div>
+          <div class="bg-[#0d0d0f] border border-orange-500/30 rounded-xl p-3">
+            <div class="text-[11px] text-[#fb923c]">過去3年平均比</div>
+            <div id="yoy-monthly-3y" class="text-lg font-extrabold mt-0.5">-</div>
+            <div id="yoy-monthly-3y-sub" class="text-[11px] text-zinc-400 mt-0.5">-</div>
+          </div>
+        </div>
+        <div id="yoy-monthly-bars" class="space-y-2 pt-1"></div>
+
+        <!-- 12ヶ月一覧テーブル -->
+        <div class="pt-2">
+          <div class="text-xs font-bold text-zinc-400 mb-2" id="yoy-12m-caption">1月〜12月 前年比・3年平均比一覧</div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs border-collapse min-w-[560px] tabular-nums">
+              <thead class="bg-[#0d0d0f] text-zinc-400">
+                <tr>
+                  <th class="py-2 px-2 border-b border-zinc-800 text-left">月</th>
+                  <th class="py-2 px-2 border-b border-zinc-800 text-right text-[#60a5fa]">当年売上</th>
+                  <th class="py-2 px-2 border-b border-zinc-800 text-right">営業日</th>
+                  <th class="py-2 px-2 border-b border-zinc-800 text-right">1日平均</th>
+                  <th class="py-2 px-2 border-b border-zinc-800 text-right">★9,000+</th>
+                  <th class="py-2 px-2 border-b border-zinc-800 text-right">前年比</th>
+                  <th class="py-2 px-2 border-b border-zinc-800 text-right text-[#fb923c]">過去3年平均比</th>
+                </tr>
+              </thead>
+              <tbody id="yoy-12m-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. 毎年の前年比・過去3年比 -->
+      <div class="bg-[#16161a] border border-zinc-800 rounded-2xl p-3 sm:p-4 shadow-xl space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2">
+          <h3 id="yoy-annual-title" class="text-sm font-extrabold text-white">毎年の比較（年間サマリー）</h3>
+          <span id="yoy-annual-badge" class="text-xs font-bold text-zinc-400 tabular-nums"></span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 tabular-nums">
+          <div class="bg-[#0d0d0f] border border-zinc-800 rounded-xl p-3">
+            <div class="text-[11px] text-zinc-400">当年 年間売上</div>
+            <div id="yoy-annual-cur" class="text-xl font-extrabold text-[#60a5fa] mt-0.5">-</div>
+            <div id="yoy-annual-cur-meta" class="text-[11px] text-zinc-400 mt-0.5">-</div>
+          </div>
+          <div class="bg-[#0d0d0f] border border-zinc-800 rounded-xl p-3">
+            <div class="text-[11px] text-zinc-400">前年比（Y-1年間）</div>
+            <div id="yoy-annual-prev" class="text-lg font-extrabold mt-0.5">-</div>
+            <div id="yoy-annual-prev-sub" class="text-[11px] text-zinc-400 mt-0.5">-</div>
+          </div>
+          <div class="bg-[#0d0d0f] border border-orange-500/30 rounded-xl p-3">
+            <div class="text-[11px] text-[#fb923c]">過去3年平均比</div>
+            <div id="yoy-annual-3y" class="text-lg font-extrabold mt-0.5">-</div>
+            <div id="yoy-annual-3y-sub" class="text-[11px] text-zinc-400 mt-0.5">-</div>
+          </div>
+        </div>
+        <div id="yoy-annual-bars" class="space-y-2 pt-1"></div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs border-collapse min-w-[520px] tabular-nums">
+            <thead class="bg-[#0d0d0f] text-zinc-400">
+              <tr>
+                <th class="py-2 px-2 border-b border-zinc-800 text-left">年</th>
+                <th class="py-2 px-2 border-b border-zinc-800 text-right text-[#60a5fa]">年間売上</th>
+                <th class="py-2 px-2 border-b border-zinc-800 text-right">営業日</th>
+                <th class="py-2 px-2 border-b border-zinc-800 text-right">1日平均</th>
+                <th class="py-2 px-2 border-b border-zinc-800 text-right">乗車回数</th>
+                <th class="py-2 px-2 border-b border-zinc-800 text-right text-[#fb923c]">★9,000+</th>
+              </tr>
+            </thead>
+            <tbody id="yoy-annual-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== タブ4：関東マップ ==================== -->
+    <section id="tab-map" class="hidden space-y-3">
+      <div class="bg-[#16161a] border border-zinc-800 rounded-2xl p-3 sm:p-4 shadow-xl space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-extrabold text-white">🗺️ 関東マップ（単価帯別プロット・7種別フィルター）</h2>
+            <p class="text-[11px] text-zinc-400">地図をタップすると手動ピン・メモを追加できます（乗車地・降車地どちらも表示）</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="map-type-filter" class="bg-[#1e1e24] border border-zinc-700 rounded-xl px-2.5 py-1.5 text-xs font-bold text-white focus:outline-none focus:border-[#f97316]">
+              <option value="all">種別：すべて</option>
+              <option value="流し">流し</option>
+              <option value="駅出し">駅出し</option>
+              <option value="Uber一般">Uber一般</option>
+              <option value="Uber予約">Uber予約</option>
+              <option value="Sライド">Sライド</option>
+              <option value="無線">無線</option>
+              <option value="個人予約">個人予約</option>
+            </select>
+            <label class="inline-flex items-center gap-1.5 text-xs text-zinc-300 cursor-pointer bg-[#1e1e24] border border-zinc-700 rounded-xl px-2.5 py-1.5">
+              <input type="checkbox" id="map-show-dropoff" checked class="accent-[#f97316] rounded" />
+              降車地も表示
+            </label>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap gap-1.5 text-[11px]" id="map-filter-group">
+          <button type="button" data-filter="all" class="map-filter-btn px-2.5 py-1 rounded-lg border font-bold">すべて</button>
+          <button type="button" data-filter="9000plus" class="map-filter-btn px-2.5 py-1 rounded-lg border font-bold">★9,000円+</button>
+          <button type="button" data-filter="5000_8999" class="map-filter-btn px-2.5 py-1 rounded-lg border font-bold">5,000〜8,999</button>
+          <button type="button" data-filter="3000_4999" class="map-filter-btn px-2.5 py-1 rounded-lg border font-bold">3,000〜4,999</button>
+          <button type="button" data-filter="1000_2999" class="map-filter-btn px-2.5 py-1 rounded-lg border font-bold">1,000〜2,999</button>
+          <button type="button" data-filter="under1000" class="map-filter-btn px-2.5 py-1 rounded-lg border font-bold">1,000円未満</button>
+        </div>
+
+        <div id="kanto-map" class="w-full h-[420px] sm:h-[480px] rounded-2xl overflow-hidden border border-zinc-700 z-10"></div>
+
+        <div class="flex flex-wrap gap-3 text-[11px] text-zinc-300">
+          <span class="inline-flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-[#f97316]"></i>9,000円以上</span>
+          <span class="inline-flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-[#eab308]"></i>5,000〜8,999円</span>
+          <span class="inline-flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-[#60a5fa]"></i>3,000〜4,999円</span>
+          <span class="inline-flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-[#34d399]"></i>1,000〜2,999円</span>
+          <span class="inline-flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-[#9ca3af]"></i>1,000円未満</span>
+          <span class="inline-flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-[#c084fc]"></i>手動ピン</span>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- トースト通知 -->
+  <div id="toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-[9998] bg-[#1e1e24] border border-[#f97316] text-white text-xs font-bold px-4 py-2 rounded-full shadow-2xl"></div>
+
+  <!-- 画面下部固定：Googleマップ遷移フォールバック案内バー -->
+  <div id="gmap-fallback-panel" class="hidden fixed bottom-3 left-3 right-3 z-[9999] max-w-2xl mx-auto bg-[#16161a]/95 backdrop-blur border border-sky-500/60 rounded-2xl p-3 shadow-2xl space-y-2">
+    <div class="flex items-center justify-between gap-2">
+      <span id="gmap-fallback-label" class="text-xs font-bold text-[#38bdf8]">Googleマップが開かない場合はこちらをタップ</span>
+      <button type="button" id="gmap-fallback-close" class="text-xs text-zinc-400 hover:text-white px-2 py-0.5 rounded-lg bg-zinc-800">閉じる</button>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <a id="gmap-fallback-link" href="https://www.google.com/maps" target="_self" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold inline-flex items-center transition">
+        🗺️ Googleマップを直接開く（同一画面）
+      </a>
+      <button type="button" id="gmap-fallback-copy" class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-xs font-bold text-zinc-100 transition">
+        📋 URLをコピー
+      </button>
+    </div>
+    <div id="gmap-fallback-url" class="text-[10px] text-zinc-400 break-all select-all"></div>
+  </div>
+
+  <script>
+    /* ================================================================
+     * 1. 定数・7種別・座標辞書・初期データ（2026年12月16日 実日報データ）
+     * ================================================================ */
+    const STORAGE_KEY_TRIPS = 'taxi_nippo_v4_trips';
+    const STORAGE_KEY_DAYS = 'taxi_nippo_v4_days';
+    const STORAGE_KEY_COORDS = 'taxi_nippo_v4_coords';
+    const STORAGE_KEY_PINS = 'taxi_nippo_v4_manual_pins';
+
+    const RIDE_TYPES = ['流し', '駅出し', 'Uber一般', 'Uber予約', 'Sライド', '無線', '個人予約'];
+    const LEGACY_TYPE_MAP = {
+      'アプリ': 'Uber一般',
+      '予約': '個人予約',
+      'Uber': 'Uber一般',
+      'GO': 'Sライド'
+    };
+
+    const PICKUP_CANDIDATES = ['横須賀中央', '汐入町', '本町', '上町', '関内', '大船', '笠間口', '横浜', '新横浜'];
+    const DROPOFF_CANDIDATES = ['大滝町', '上町', '藤沢市羽鳥', '本郷台', '平戸', '横須賀中央', '横浜', '関内'];
+    const NOTE_CANDIDATES = ['UA', 'UR', 'ス', 'Sライド', 'チー 600', 'pay', '現金'];
+
+    const DEFAULT_COORDS = {
+      '汐入町': [35.2815, 139.6626],
+      '本町': [35.2818, 139.6675],
+      '上町': [35.2747, 139.6717],
+      '大滝町': [35.2797, 139.6704],
+      '横須賀中央': [35.2784, 139.6701],
+      '関内': [35.4437, 139.6366],
+      '藤沢市羽鳥': [35.3446, 139.4578],
+      '笠間口': [35.3547, 139.5322],
+      '本郷台': [35.3676, 139.5504],
+      '大船': [35.3540, 139.5313],
+      '平戸': [35.4024, 139.5586],
+      '横浜': [35.4658, 139.6223],
+      '新横浜': [35.5068, 139.6176]
+    };
+
+    const BAND_META = {
+      under1000: { label: '1,000円未満', color: '#9ca3af', match: f => f < 1000 },
+      '1000_2999': { label: '1,000〜2,999円', color: '#34d399', match: f => f >= 1000 && f <= 2999 },
+      '3000_4999': { label: '3,000〜4,999円', color: '#60a5fa', match: f => f >= 3000 && f <= 4999 },
+      '5000_8999': { label: '5,000〜8,999円', color: '#eab308', match: f => f >= 5000 && f <= 8999 },
+      '9000plus': { label: '9,000円以上', color: '#f97316', match: f => f >= 9000 }
+    };
+
+    const INITIAL_DATE = '2026-12-16';
+    const INITIAL_TRIPS = [
+      { id: 't1', date: INITIAL_DATE, pax: 1, pickup: '汐入町', dropoff: '大滝町', time: '', fare: 1300, expense: 0, type: 'Uber一般', note: 'UA' },
+      { id: 't2', date: INITIAL_DATE, pax: 2, pickup: '本町', dropoff: '上町', time: '', fare: 1900, expense: 0, type: 'Uber一般', note: 'UA' },
+      { id: 't3', date: INITIAL_DATE, pax: 1, pickup: '上町', dropoff: '大滝町', time: '', fare: 1200, expense: 0, type: 'Uber一般', note: 'UA' },
+      { id: 't4', date: INITIAL_DATE, pax: 1, pickup: '本町', dropoff: '上町', time: '', fare: 1500, expense: 0, type: 'Uber一般', note: 'UA' },
+      { id: 't5', date: INITIAL_DATE, pax: 1, pickup: '関内', dropoff: '藤沢市羽鳥', time: '', fare: 14400, expense: 0, type: '無線', note: 'チー 600' },
+      { id: 't6', date: INITIAL_DATE, pax: 1, pickup: '笠間口', dropoff: '本郷台', time: '', fare: 1400, expense: 0, type: 'Sライド', note: 'ス' },
+      { id: 't7', date: INITIAL_DATE, pax: 1, pickup: '大船', dropoff: '平戸', time: '', fare: 6400, expense: 0, type: '流し', note: 'pay' },
+      // 過去3年比較用サンプルデータ（サンプル消去ボタンで一括削除可能）
+      { id: 's2025_1', date: '2025-12-16', pax: 1, pickup: '関内', dropoff: '横浜', time: '', fare: 11200, expense: 0, type: '無線', note: 'サンプル / チー' },
+      { id: 's2025_2', date: '2025-12-16', pax: 2, pickup: '横須賀中央', dropoff: '大滝町', time: '', fare: 4300, expense: 0, type: '流し', note: 'サンプル' },
+      { id: 's2025_3', date: '2025-12-16', pax: 1, pickup: '大船', dropoff: '本郷台', time: '', fare: 9000, expense: 0, type: 'Uber一般', note: 'サンプル / UA' },
+      { id: 's2025_4', date: '2025-12-15', pax: 1, pickup: '汐入町', dropoff: '上町', time: '', fare: 18500, expense: 0, type: '駅出し', note: 'サンプル' },
+      { id: 's2024_1', date: '2024-12-16', pax: 1, pickup: '関内', dropoff: '大船', time: '', fare: 12000, expense: 0, type: '無線', note: 'サンプル' },
+      { id: 's2024_2', date: '2024-12-16', pax: 1, pickup: '横須賀中央', dropoff: '本町', time: '', fare: 10000, expense: 0, type: '流し', note: 'サンプル' },
+      { id: 's2024_3', date: '2024-12-14', pax: 1, pickup: '大船', dropoff: '平戸', time: '', fare: 16000, expense: 0, type: 'Sライド', note: 'サンプル / ス' },
+      { id: 's2023_1', date: '2023-12-16', pax: 1, pickup: '横浜', dropoff: '新横浜', time: '', fare: 11500, expense: 0, type: '流し', note: 'サンプル' },
+      { id: 's2023_2', date: '2023-12-16', pax: 1, pickup: '横須賀中央', dropoff: '上町', time: '', fare: 9000, expense: 0, type: 'Uber一般', note: 'サンプル / UA' },
+      { id: 's2023_3', date: '2023-12-12', pax: 1, pickup: '関内', dropoff: '藤沢市羽鳥', time: '', fare: 14500, expense: 0, type: '個人予約', note: 'サンプル' }
+    ];
+
+    const INITIAL_DAYS = {
+      [INITIAL_DATE]: {
+        driver: '7506 松島 忍',
+        weather: '晴',
+        startTime: '19:00',
+        endTime: '02:00',
+        breakPlace: '',
+        breakTime: '',
+        generalNote: '',
+        meterEnd: 355092,
+        meterStart: 354935,
+        privateDist: 29,
+        bizDist: 44,
+        fuel: '',
+        idxTotalDist: 159.6,
+        idxBizDist: 43.9,
+        idxAfter: 230,
+        idxPickupRate: 4
+      }
+    };
+
+    /* ================================================================
+     * 2. 種別正規化・備考自動判別
+     * ================================================================ */
+    function normalizeRideType(rawType) {
+      const t = (rawType || '').trim();
+      if (RIDE_TYPES.includes(t)) return t;
+      if (LEGACY_TYPE_MAP[t]) return LEGACY_TYPE_MAP[t];
+      return '流し';
+    }
+
+    function detectRideTypeFromNote(noteText) {
+      const raw = (noteText || '').trim();
+      if (!raw) return null;
+      const upper = raw.toUpperCase();
+      if (/\bUR\b|UBER予約|ＵＲ/i.test(upper) || /予約/.test(raw)) return 'Uber予約';
+      if (/\bUA\b|UBER|ＵＡ/i.test(upper)) return 'Uber一般';
+      if (/Sライド|Ｓライド|\bS\b|ス/.test(raw)) return 'Sライド';
+      if (/チー|無線/.test(raw)) return '無線';
+      return null;
+    }
+
+    /* ================================================================
+     * 3. アプリ状態管理
+     * ================================================================ */
+    function loadJSON(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : structuredClone(fallback);
+      } catch {
+        return structuredClone(fallback);
+      }
+    }
+
+    let trips = loadJSON(STORAGE_KEY_TRIPS, INITIAL_TRIPS).map(t => ({
+      ...t,
+      type: normalizeRideType(t.type)
+    }));
+    let daysMeta = loadJSON(STORAGE_KEY_DAYS, INITIAL_DAYS);
+    let coordsDict = loadJSON(STORAGE_KEY_COORDS, DEFAULT_COORDS);
+    let manualPins = loadJSON(STORAGE_KEY_PINS, []);
+
+    let currentDate = INITIAL_DATE;
+    let selectedPax = 1;
+    let selectedType = '流し';
+    let manualTypeOverride = false;
+    let editingTripId = null;
+    let calYear = 2026;
+    let calMonth = 11; // 0-indexed (11 = 12月)
+    let selectedCalDate = INITIAL_DATE;
+    let yoyRefDate = INITIAL_DATE;
+    let selectedBand = '9000plus';
+    let mapFilter = 'all';
+    let mapTypeFilter = 'all';
+    let mapShowDropoff = true;
+    let leafletMap = null;
+    let mapLayerGroup = null;
+    let gmapFallbackTimer = null;
+
+    function saveAll() {
+      try {
+        localStorage.setItem(STORAGE_KEY_TRIPS, JSON.stringify(trips));
+        localStorage.setItem(STORAGE_KEY_DAYS, JSON.stringify(daysMeta));
+        localStorage.setItem(STORAGE_KEY_COORDS, JSON.stringify(coordsDict));
+        localStorage.setItem(STORAGE_KEY_PINS, JSON.stringify(manualPins));
+      } catch (err) {
+        console.error('save error', err);
+      }
+    }
+
+    function getDayMeta(dateStr) {
+      if (!daysMeta[dateStr]) {
+        daysMeta[dateStr] = {
+          driver: document.getElementById('nippo-driver')?.value || '7506 松島 忍',
+          weather: '晴',
+          startTime: '19:00',
+          endTime: '02:00',
+          breakPlace: '',
+          breakTime: '',
+          generalNote: '',
+          meterEnd: '',
+          meterStart: '',
+          privateDist: 0,
+          bizDist: '',
+          fuel: '',
+          idxTotalDist: '',
+          idxBizDist: '',
+          idxAfter: '',
+          idxPickupRate: ''
+        };
+      }
+      return daysMeta[dateStr];
+    }
+
+    function getBandKey(fare) {
+      const f = Number(fare) || 0;
+      for (const [k, v] of Object.entries(BAND_META)) {
+        if (v.match(f)) return k;
+      }
+      return 'under1000';
+    }
+
+    function formatYen(n) {
+      return `${Math.round(Number(n) || 0).toLocaleString('ja-JP')}円`;
+    }
+
+    function getWeekdayJa(dateStr) {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const dt = new Date(y, m - 1, d);
+      return ['日曜', '月曜', '火曜', '水曜', '木曜', '金曜', '土曜'][dt.getDay()];
+    }
+
+    function showToast(msg, icon = '✅') {
+      const el = document.getElementById('toast');
+      if (!el) return;
+      el.textContent = `${icon} ${msg}`;
+      el.classList.remove('hidden');
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => el.classList.add('hidden'), 2600);
+    }
+
+    /* ================================================================
+     * 4. Googleマップ連携（標準<a>遷移 + 固定フォールバック案内バー）
+     * ================================================================ */
+    function buildGoogleMapsSearchUrl(query) {
+      const q = (query || '').trim();
+      if (!q) return 'https://www.google.com/maps';
+      return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+    }
+    function buildGoogleMapsRouteUrl(origin, dest) {
+      const o = (origin || '').trim();
+      const d = (dest || '').trim();
+      if (!o || !d) return 'https://www.google.com/maps';
+      return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(o)}&destination=${encodeURIComponent(d)}&travelmode=driving`;
+    }
+
+    function updateFormGmapLinks() {
+      const p = document.getElementById('trip-pickup').value.trim();
+      const d = document.getElementById('trip-dropoff').value.trim();
+      const raw = document.getElementById('gmap-quick-input').value.trim();
+      document.getElementById('link-pickup-gmap').setAttribute('href', buildGoogleMapsSearchUrl(p));
+      document.getElementById('link-dropoff-gmap').setAttribute('href', buildGoogleMapsSearchUrl(d));
+      document.getElementById('gmap-open-route').setAttribute('href', buildGoogleMapsRouteUrl(p, d));
+      document.getElementById('gmap-search-raw').setAttribute('href', raw.startsWith('http') ? raw : buildGoogleMapsSearchUrl(raw));
+    }
+
+    function showGoogleMapsFallback(url, labelText) {
+      const panel = document.getElementById('gmap-fallback-panel');
+      document.getElementById('gmap-fallback-label').textContent = labelText ? `開かない場合はこちら（${labelText}）` : 'Googleマップが開かない場合はこちらをタップ';
+      const linkEl = document.getElementById('gmap-fallback-link');
+      linkEl.setAttribute('href', url);
+      linkEl.setAttribute('target', '_self');
+      document.getElementById('gmap-fallback-url').textContent = url;
+      panel.classList.remove('hidden');
+    }
+
+    function navigateToGoogleMaps(url, labelText = 'Googleマップ') {
+      if (!url) return;
+      showGoogleMapsFallback(url, labelText);
+      clearTimeout(gmapFallbackTimer);
+      gmapFallbackTimer = setTimeout(() => {
+        showToast('開かない場合は画面下の「直接開く」またはURLコピーをお試しください', '🗺️');
+      }, 1000);
+    }
+
+    function bindGoogleMapsAnchors(root = document) {
+      root.querySelectorAll('a.gmap-anchor').forEach(a => {
+        if (a.dataset.gmapBound === '1') return;
+        a.dataset.gmapBound = '1';
+        a.addEventListener('click', () => {
+          const href = a.getAttribute('href');
+          if (href) navigateToGoogleMaps(href, a.textContent.trim());
+        });
+      });
+    }
+
+    function parseGoogleMapsInput(input) {
+      const text = (input || '').trim();
+      if (!text) return null;
+      let name = '';
+      let lat = null;
+      let lng = null;
+      const mBang = text.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/);
+      const mAt = text.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
+      if (mBang) { lat = parseFloat(mBang[1]); lng = parseFloat(mBang[2]); }
+      else if (mAt) { lat = parseFloat(mAt[1]); lng = parseFloat(mAt[2]); }
+
+      const mPlace = text.match(/\/maps\/place\/([^\/?#]+)/);
+      if (mPlace) {
+        try { name = decodeURIComponent(mPlace[1].replace(/\+/g, ' ')); } catch { name = mPlace[1]; }
+      } else if (!text.startsWith('http')) {
+        name = text;
+      } else {
+        name = '指定地点';
+      }
+      return { name, lat, lng };
+    }
+
+    /* ================================================================
+     * 5. 運転日報レンダリング・計算
+     * ================================================================ */
+    function calcWorkTimeStr(start, end) {
+      if (!start || !end) return '--:--';
+      const [sh, sm] = start.split(':').map(Number);
+      const [eh, em] = end.split(':').map(Number);
+      let mins = (eh * 60 + em) - (sh * 60 + sm);
+      if (mins < 0) mins += 24 * 60;
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      return `${h}:${String(m).padStart(2, '0')}`;
+    }
+
+    function renderChips() {
+      const makeChips = (elId, items, targetInputId) => {
+        const el = document.getElementById(elId);
+        el.innerHTML = items.map(v => `<button type="button" data-val="${v}" class="chip-btn px-2 py-1 rounded-lg bg-[#1e1e24] hover:bg-orange-500/20 border border-zinc-700 hover:border-[#f97316] text-[11px] text-zinc-200 transition">${v}</button>`).join('');
+        el.querySelectorAll('.chip-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            document.getElementById(targetInputId).value = btn.dataset.val;
+            if (targetInputId === 'trip-note') applyAutoTypeFromNote(true);
+            updateFormGmapLinks();
+          });
+        });
+      };
+      makeChips('pickup-chips', PICKUP_CANDIDATES, 'trip-pickup');
+      makeChips('dropoff-chips', DROPOFF_CANDIDATES, 'trip-dropoff');
+      makeChips('note-chips', NOTE_CANDIDATES, 'trip-note');
+
+      const allSpots = [...new Set([...PICKUP_CANDIDATES, ...DROPOFF_CANDIDATES, ...Object.keys(coordsDict)])];
+      document.getElementById('spot-datalist').innerHTML = allSpots.map(s => `<option value="${s}">`).join('');
+    }
+
+    function syncToggleButtons() {
+      document.querySelectorAll('.pax-btn').forEach(b => {
+        const active = Number(b.dataset.pax) === selectedPax;
+        b.className = `pax-btn flex-1 py-2 rounded-xl text-sm font-bold border transition ${active ? 'bg-[#f97316] border-[#fb923c] text-white' : 'bg-[#1e1e24] border-zinc-700 text-zinc-300'}`;
+      });
+      document.querySelectorAll('.type-btn').forEach(b => {
+        const active = b.dataset.type === selectedType;
+        b.className = `type-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-bold border transition ${active ? 'bg-[#f97316] border-[#fb923c] text-white' : 'bg-[#1e1e24] border-zinc-700 text-zinc-300'}`;
+      });
+    }
+
+    function applyAutoTypeFromNote(force = false) {
+      const noteVal = document.getElementById('trip-note').value;
+      const detected = detectRideTypeFromNote(noteVal);
+      const hintEl = document.getElementById('auto-type-hint');
+      if (detected) {
+        hintEl.textContent = `備考から「${detected}」を自動提案中`;
+        hintEl.classList.remove('hidden');
+        if (force || !manualTypeOverride) {
+          selectedType = detected;
+          syncToggleButtons();
+        }
+      } else {
+        hintEl.classList.add('hidden');
+      }
+    }
+
+    function renderNippo() {
+      const meta = getDayMeta(currentDate);
+      document.getElementById('nippo-date').value = currentDate;
+      document.getElementById('nippo-weekday-badge').textContent = `${currentDate}（${getWeekdayJa(currentDate)}）`;
+      document.getElementById('nippo-driver').value = meta.driver || '7506 松島 忍';
+      document.getElementById('header-driver-subtitle').textContent = `${meta.driver || '7506 松島 忍'} ｜ 個人タクシー専用（7種別）`;
+      document.getElementById('nippo-weather').value = meta.weather ?? '晴';
+      document.getElementById('nippo-start-time').value = meta.startTime || '';
+      document.getElementById('nippo-end-time').value = meta.endTime || '';
+      document.getElementById('nippo-break-place').value = meta.breakPlace || '';
+      document.getElementById('nippo-break-time').value = meta.breakTime || '';
+      document.getElementById('nippo-general-note').value = meta.generalNote || '';
+
+      document.getElementById('meter-end').value = meta.meterEnd ?? '';
+      document.getElementById('meter-start').value = meta.meterStart ?? '';
+      document.getElementById('meter-private-dist').value = meta.privateDist ?? '';
+      document.getElementById('meter-biz-dist').value = meta.bizDist ?? '';
+      document.getElementById('meter-fuel').value = meta.fuel ?? '';
+      document.getElementById('idx-total-dist').value = meta.idxTotalDist ?? '';
+      document.getElementById('idx-biz-dist').value = meta.idxBizDist ?? '';
+      document.getElementById('idx-after').value = meta.idxAfter ?? '';
+      document.getElementById('idx-pickup-rate').value = meta.idxPickupRate ?? '';
+
+      const dayTrips = trips.filter(t => t.date === currentDate);
+      const totalFare = dayTrips.reduce((s, t) => s + (Number(t.fare) || 0), 0);
+      const totalExp = dayTrips.reduce((s, t) => s + (Number(t.expense) || 0), 0);
+      const totalPax = dayTrips.reduce((s, t) => s + (Number(t.pax) || 0), 0);
+      const workTime = calcWorkTimeStr(meta.startTime, meta.endTime);
+
+      document.getElementById('calc-work-time').textContent = workTime;
+      document.getElementById('grid-work-time').textContent = workTime;
+      document.getElementById('header-sales-total').textContent = formatYen(totalFare);
+      document.getElementById('header-expense-total').textContent = formatYen(totalExp);
+      document.getElementById('grid-total-fare').textContent = formatYen(totalFare);
+      document.getElementById('grid-total-expense').textContent = formatYen(totalExp);
+      document.getElementById('grid-ride-count').textContent = `${dayTrips.length} 回`;
+      document.getElementById('idx-count').textContent = `${dayTrips.length} 回`;
+      document.getElementById('grid-pax-total').textContent = `${totalPax} 人`;
+
+      const mStart = Number(meta.meterStart) || 0;
+      const mEnd = Number(meta.meterEnd) || 0;
+      const totalDist = mEnd > mStart ? (mEnd - mStart) : 0;
+      const privDist = Number(meta.privateDist) || 0;
+      const netDist = Math.max(0, totalDist - privDist);
+      const bizDist = Number(meta.bizDist) || 0;
+      const distIncome = netDist > 0 ? (totalFare / netDist).toFixed(1) : '0.0';
+      const occupancy = netDist > 0 ? ((bizDist / netDist) * 100).toFixed(1) : '0.0';
+
+      document.getElementById('grid-total-dist').textContent = `${totalDist} km`;
+      document.getElementById('grid-net-dist').textContent = `${netDist} km`;
+      document.getElementById('grid-dist-income').textContent = `${distIncome} 円`;
+      document.getElementById('grid-occupancy').textContent = `${occupancy} %`;
+
+      // 当日の前年比・過去3年平均比バッジを運転日報ヘッダー下に表示
+      renderNippoYoYStrip(currentDate);
+      // 本日の予測売上（3カード＋進捗バー）を更新
+      renderDailyForecast(currentDate, totalFare, dayTrips, meta);
+
+      const showEmpty = document.getElementById('toggle-empty-rows').checked;
+      const maxRows = showEmpty ? Math.max(25, dayTrips.length) : dayTrips.length;
+      const tbody = document.getElementById('nippo-tbody');
+      if (maxRows === 0) {
+        tbody.innerHTML = `<tr><td colspan="9" class="py-6 text-center text-zinc-500 text-xs">この日の明細はまだありません。上のフォームから追加してください。</td></tr>`;
+        return;
+      }
+
+      let html = '';
+      for (let i = 0; i < maxRows; i++) {
+        const t = dayTrips[i];
+        if (!t) {
+          html += `<tr class="h-8 text-zinc-600"><td class="px-2 border-b text-center tabular-nums">${i + 1}</td><td class="border-b"></td><td class="border-b"></td><td class="border-b"></td><td class="border-b"></td><td class="border-b"></td><td class="border-b"></td><td class="border-b"></td><td class="border-b"></td></tr>`;
+          continue;
+        }
+        const isLong = Number(t.fare) >= 9000;
+        const rideType = normalizeRideType(t.type);
+        const routeUrl = buildGoogleMapsRouteUrl(t.pickup, t.dropoff);
+        html += `
+          <tr class="${isLong ? 'bg-[#f97316]/12 border-l-4 border-l-[#f97316]' : 'hover:bg-[#1e1e24]/60'}">
+            <td class="py-2 px-2 border-b text-center font-bold tabular-nums">${i + 1}</td>
+            <td class="py-2 px-2 border-b text-center tabular-nums">${t.pax || 1}</td>
+            <td class="py-2 px-2 border-b font-medium text-white">${t.pickup || ''}</td>
+            <td class="py-2 px-2 border-b text-zinc-200">${t.dropoff || ''}</td>
+            <td class="py-2 px-2 border-b text-center text-zinc-400 tabular-nums">${t.time || ''}</td>
+            <td class="py-2 px-2 border-b text-center">
+              <span class="px-2 py-0.5 rounded-full bg-orange-500/15 border border-orange-500/40 text-[#fb923c] text-[11px] font-bold whitespace-nowrap">${rideType}</span>
+            </td>
+            <td class="py-2 px-2 border-b text-right font-extrabold tabular-nums ${isLong ? 'text-[#fb923c]' : 'text-[#60a5fa]'}">
+              ${isLong ? '★ ' : ''}${(Number(t.fare) || 0).toLocaleString('ja-JP')}
+            </td>
+            <td class="py-2 px-2 border-b text-xs text-zinc-300">${t.note || ''}</td>
+            <td class="py-2 px-2 border-b text-center">
+              <div class="inline-flex items-center gap-1">
+                <a href="${routeUrl}" target="_blank" rel="noopener noreferrer" class="gmap-anchor px-1.5 py-1 rounded bg-sky-600/20 text-[#38bdf8] text-[11px] font-bold" title="Googleマップでルート">地図</a>
+                <button type="button" data-edit="${t.id}" class="px-1.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px]">編集</button>
+                <button type="button" data-del="${t.id}" class="px-1.5 py-1 rounded bg-red-950/60 hover:bg-red-900 text-[#f87171] text-[11px]">削除</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }
+      tbody.innerHTML = html;
+      bindGoogleMapsAnchors(tbody);
+      tbody.querySelectorAll('[data-edit]').forEach(btn => {
+        btn.addEventListener('click', () => startEditTrip(btn.dataset.edit));
+      });
+      tbody.querySelectorAll('[data-del]').forEach(btn => {
+        btn.addEventListener('click', () => deleteTrip(btn.dataset.del));
+      });
+    }
+
+    function startEditTrip(id) {
+      const t = trips.find(x => x.id === id);
+      if (!t) return;
+      editingTripId = id;
+      selectedPax = Number(t.pax) || 1;
+      selectedType = normalizeRideType(t.type);
+      manualTypeOverride = true;
+      syncToggleButtons();
+      document.getElementById('trip-pickup').value = t.pickup || '';
+      document.getElementById('trip-dropoff').value = t.dropoff || '';
+      document.getElementById('trip-time').value = t.time || '';
+      document.getElementById('trip-fare').value = t.fare ?? '';
+      document.getElementById('trip-expense').value = t.expense ?? '';
+      document.getElementById('trip-note').value = t.note || '';
+      document.getElementById('form-mode-title').textContent = '✎ 乗車明細を編集中';
+      document.getElementById('btn-save-trip').textContent = '変更を保存する';
+      document.getElementById('btn-cancel-edit').classList.remove('hidden');
+      applyAutoTypeFromNote(false);
+      updateFormGmapLinks();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function resetTripForm() {
+      editingTripId = null;
+      manualTypeOverride = false;
+      document.getElementById('trip-pickup').value = '';
+      document.getElementById('trip-dropoff').value = '';
+      document.getElementById('trip-time').value = '';
+      document.getElementById('trip-fare').value = '';
+      document.getElementById('trip-expense').value = '';
+      document.getElementById('trip-note').value = '';
+      document.getElementById('auto-type-hint').classList.add('hidden');
+      document.getElementById('form-mode-title').textContent = '＋ 乗車明細を追加';
+      document.getElementById('btn-save-trip').textContent = '日報に追加する';
+      document.getElementById('btn-cancel-edit').classList.add('hidden');
+      updateFormGmapLinks();
+    }
+
+    function deleteTrip(id) {
+      trips = trips.filter(t => t.id !== id);
+      saveAll();
+      renderAll();
+      showToast('明細を削除しました', '🗑');
+    }
+
+    /* ================================================================
+     * 6. カレンダータブ
+     * ================================================================ */
+    function renderCalendar() {
+      document.getElementById('cal-month-label').textContent = `${calYear}年${String(calMonth + 1).padStart(2, '0')}月`;
+      const firstDay = new Date(calYear, calMonth, 1).getDay();
+      const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+      const grid = document.getElementById('cal-grid');
+      let html = '';
+      for (let i = 0; i < firstDay; i++) {
+        html += `<div class="min-h-[68px] sm:min-h-[82px] rounded-xl bg-[#0d0d0f]/40 border border-zinc-900"></div>`;
+      }
+      for (let d = 1; d <= daysInMonth; d++) {
+        const ds = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const dt = trips.filter(t => t.date === ds);
+        const sales = dt.reduce((s, t) => s + (Number(t.fare) || 0), 0);
+        const exp = dt.reduce((s, t) => s + (Number(t.expense) || 0), 0);
+        const hasLong = dt.some(t => Number(t.fare) >= 9000);
+        const isSel = ds === selectedCalDate;
+        html += `
+          <button type="button" data-ds="${ds}" class="cal-cell min-h-[68px] sm:min-h-[82px] p-1.5 rounded-xl border text-left flex flex-col justify-between transition ${isSel ? 'bg-[#f97316]/15 border-[#f97316]' : 'bg-[#0d0d0f] border-zinc-800 hover:border-zinc-600'}">
+            <div class="flex items-center justify-between w-full">
+              <span class="text-xs font-bold ${isSel ? 'text-[#fb923c]' : 'text-zinc-300'}">${d}</span>
+              ${hasLong ? '<span class="text-[11px] text-[#fb923c]">★</span>' : ''}
+            </div>
+            <div class="space-y-0.5 text-[10px] sm:text-[11px] font-bold tabular-nums leading-tight">
+              ${sales > 0 ? `<div class="text-[#60a5fa] truncate">${sales.toLocaleString('ja-JP')}</div>` : ''}
+              ${exp > 0 ? `<div class="text-[#f87171] truncate">${exp.toLocaleString('ja-JP')}</div>` : ''}
+            </div>
+          </button>
+        `;
+      }
+      grid.innerHTML = html;
+      grid.querySelectorAll('.cal-cell').forEach(btn => {
+        btn.addEventListener('click', () => {
+          selectedCalDate = btn.dataset.ds;
+          renderCalendar();
+          renderCalendarDetail(selectedCalDate);
+        });
+      });
+      renderCalendarDetail(selectedCalDate);
+    }
+
+    function renderCalendarDetail(ds) {
+      const titleEl = document.getElementById('cal-detail-title');
+      const bodyEl = document.getElementById('cal-detail-body');
+      const openBtn = document.getElementById('btn-open-selected-nippo');
+      titleEl.textContent = `${ds}（${getWeekdayJa(ds)}）の日報詳細`;
+      openBtn.classList.remove('hidden');
+      const dt = trips.filter(t => t.date === ds);
+      if (dt.length === 0) {
+        bodyEl.innerHTML = `<p class="text-zinc-500 text-xs">この日の乗車データはまだありません。「この日の日報を開く」から入力できます。</p>`;
+        return;
+      }
+      const sales = dt.reduce((s, t) => s + (Number(t.fare) || 0), 0);
+      const exp = dt.reduce((s, t) => s + (Number(t.expense) || 0), 0);
+      bodyEl.innerHTML = `
+        <div class="flex flex-wrap gap-3 text-xs font-bold tabular-nums mb-2">
+          <span class="text-[#60a5fa]">売上合計: ${formatYen(sales)}</span>
+          <span class="text-[#f87171]">経費合計: ${formatYen(exp)}</span>
+          <span class="text-zinc-300">回数: ${dt.length}回</span>
+        </div>
+        <div class="space-y-1.5">
+          ${dt.map((t, i) => `
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-[#0d0d0f] border ${Number(t.fare) >= 9000 ? 'border-[#f97316]/60' : 'border-zinc-800'} rounded-xl px-2.5 py-1.5 text-xs">
+              <div><strong class="text-zinc-400 mr-1">${i + 1}.</strong>${t.pickup} → ${t.dropoff} <span class="text-[#fb923c] font-bold">[${normalizeRideType(t.type)}]</span> <span class="text-zinc-500">${t.note || ''}</span></div>
+              <div class="flex items-center gap-2">
+                <a href="${buildGoogleMapsRouteUrl(t.pickup, t.dropoff)}" target="_blank" rel="noopener noreferrer" class="gmap-anchor text-[#38bdf8] font-bold hover:underline">地図</a>
+                <span class="font-extrabold tabular-nums ${Number(t.fare) >= 9000 ? 'text-[#fb923c]' : 'text-[#60a5fa]'}">${Number(t.fare) >= 9000 ? '★' : ''}${formatYen(t.fare)}</span>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+      bindGoogleMapsAnchors(bodyEl);
+    }
+
+    /* ================================================================
+     * 7. 単価帯・分析タブ（7種別集計・前月比較・5区分ランキング）
+     * ================================================================ */
+    function renderAnalysis() {
+      const goal = Number(document.getElementById('goal-monthly').value) || 0;
+      const remDays = Math.max(1, Number(document.getElementById('goal-rem-days').value) || 1);
+      const monthPrefix = `${calYear}-${String(calMonth + 1).padStart(2, '0')}`;
+      const prevDt = new Date(calYear, calMonth - 1, 1);
+      const prevPrefix = `${prevDt.getFullYear()}-${String(prevDt.getMonth() + 1).padStart(2, '0')}`;
+
+      const monthSales = trips.filter(t => t.date.startsWith(monthPrefix)).reduce((s, t) => s + (Number(t.fare) || 0), 0);
+      const prevSales = trips.filter(t => t.date.startsWith(prevPrefix)).reduce((s, t) => s + (Number(t.fare) || 0), 0);
+      const diff = monthSales - prevSales;
+      document.getElementById('prev-month-compare').textContent = `前月比: ${diff >= 0 ? '+' : ''}${formatYen(diff)}（前月 ${formatYen(prevSales)}）`;
+
+      const remaining = Math.max(0, goal - monthSales);
+      const pace = remaining / remDays;
+      document.getElementById('goal-progress-text').textContent = `${formatYen(monthSales)} / あと ${formatYen(remaining)}`;
+      document.getElementById('goal-daily-pace').textContent = `${formatYen(pace)} / 日`;
+
+      // 7種別集計テーブル
+      const totalAllSales = Math.max(1, trips.reduce((s, t) => s + (Number(t.fare) || 0), 0));
+      const typeTbody = document.getElementById('type-stats-tbody');
+      typeTbody.innerHTML = RIDE_TYPES.map(rt => {
+        const rows = trips.filter(t => normalizeRideType(t.type) === rt);
+        const cnt = rows.length;
+        const sum = rows.reduce((s, t) => s + (Number(t.fare) || 0), 0);
+        const avg = cnt > 0 ? sum / cnt : 0;
+        const longCnt = rows.filter(t => Number(t.fare) >= 9000).length;
+        const longRate = cnt > 0 ? ((longCnt / cnt) * 100).toFixed(1) : '0.0';
+        const sharePct = Math.round((sum / totalAllSales) * 100);
+        return `
+          <tr data-jump-type="${rt}" class="hover:bg-[#1e1e24] cursor-pointer transition">
+            <td class="py-2 px-2.5 border-b border-zinc-800 font-bold text-[#fb923c]">${rt}</td>
+            <td class="py-2 px-2.5 border-b border-zinc-800 text-right">${cnt}</td>
+            <td class="py-2 px-2.5 border-b border-zinc-800 text-right font-bold text-[#60a5fa]">${formatYen(sum)}</td>
+            <td class="py-2 px-2.5 border-b border-zinc-800 text-right">${cnt > 0 ? formatYen(avg) : '-'}</td>
+            <td class="py-2 px-2.5 border-b border-zinc-800 text-right font-bold text-[#fb923c]">${longRate}% (${longCnt})</td>
+            <td class="py-2 px-2.5 border-b border-zinc-800">
+              <div class="w-full h-2 rounded-full bg-zinc-800 overflow-hidden">
+                <div class="h-full bg-[#f97316] rounded-full" style="width:${sharePct}%"></div>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+      typeTbody.querySelectorAll('[data-jump-type]').forEach(tr => {
+        tr.addEventListener('click', () => {
+          mapTypeFilter = tr.dataset.jumpType;
+          document.getElementById('map-type-filter').value = mapTypeFilter;
+          switchTab('map');
+          showToast(`関東マップを「${mapTypeFilter}」で絞り込みました`, '🗺️');
+        });
+      });
+
+      // 単価帯ボタン状態
+      document.querySelectorAll('.band-btn').forEach(b => {
+        const active = b.dataset.band === selectedBand;
+        b.className = `band-btn px-3 py-2 rounded-xl text-xs font-bold border transition ${active ? 'bg-[#f97316] border-[#fb923c] text-white' : 'bg-[#1e1e24] border-zinc-700 text-zinc-300'}`;
+      });
+
+      const meta = BAND_META[selectedBand];
+      const matched = trips.filter(t => meta.match(Number(t.fare) || 0));
+      document.getElementById('band-summary-badge').textContent = `${meta.label}: ${matched.length}件`;
+
+      const byPickup = {};
+      matched.forEach(t => {
+        const p = t.pickup || '未入力';
+        if (!byPickup[p]) byPickup[p] = { count: 0, total: 0, types: {}, dows: {} };
+        byPickup[p].count += 1;
+        byPickup[p].total += Number(t.fare) || 0;
+        const ty = normalizeRideType(t.type);
+        byPickup[p].types[ty] = (byPickup[p].types[ty] || 0) + 1;
+        const dw = getWeekdayJa(t.date);
+        byPickup[p].dows[dw] = (byPickup[p].dows[dw] || 0) + 1;
+      });
+      const ranked = Object.entries(byPickup).sort((a, b) => b[1].count - a[1].count || b[1].total - a[1].total);
+      const maxCount = ranked.length ? ranked[0][1].count : 1;
+      const listEl = document.getElementById('band-ranking-list');
+      if (ranked.length === 0) {
+        listEl.innerHTML = `<p class="text-xs text-zinc-500 py-3">該当する単価帯のデータはまだありません。</p>`;
+      } else {
+        listEl.innerHTML = ranked.map(([spot, info], i) => {
+          const avg = info.total / info.count;
+          const topType = Object.entries(info.types).sort((a, b) => b[1] - a[1])[0]?.[0] || '-';
+          const topDow = Object.entries(info.dows).sort((a, b) => b[1] - a[1])[0]?.[0] || '-';
+          const pct = Math.max(8, (info.count / maxCount) * 100);
+          return `
+            <div class="bg-[#0d0d0f] border border-zinc-800 rounded-xl p-2.5 space-y-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div><span class="font-extrabold text-[#fb923c] mr-1.5">#${i + 1}</span><strong class="text-white text-sm">${spot}</strong> <span class="text-zinc-400">(${topType} / ${topDow})</span></div>
+                <div class="font-bold tabular-nums text-[#60a5fa]">${info.count}件 ・ 平均 ${formatYen(avg)}</div>
+              </div>
+              <div class="w-full h-2 rounded-full bg-zinc-800 overflow-hidden">
+                <div class="h-full rounded-full" style="width:${pct}%; background-color:${meta.color};"></div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      // 曜日別平均
+      const dailyTotals = {};
+      trips.forEach(t => { dailyTotals[t.date] = (dailyTotals[t.date] || 0) + (Number(t.fare) || 0); });
+      const dows = ['日', '月', '火', '水', '木', '金', '土'];
+      const dowBuckets = dows.map(() => []);
+      Object.entries(dailyTotals).forEach(([ds, tot]) => {
+        const [y, m, d] = ds.split('-').map(Number);
+        dowBuckets[new Date(y, m - 1, d).getDay()].push(tot);
+      });
+      const maxDowAvg = Math.max(1, ...dowBuckets.map(arr => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0));
+      document.getElementById('dow-avg-bars').innerHTML = dows.map((lbl, idx) => {
+        const arr = dowBuckets[idx];
+        const avg = arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0;
+        const pct = avg > 0 ? Math.max(6, (avg / maxDowAvg) * 100) : 0;
+        return `
+          <div class="flex items-center gap-2 text-xs tabular-nums">
+            <span class="w-6 font-bold text-zinc-300">${lbl}</span>
+            <div class="flex-1 h-2.5 bg-zinc-800 rounded-full overflow-hidden"><div class="h-full bg-[#60a5fa] rounded-full" style="width:${pct}%"></div></div>
+            <span class="w-24 text-right font-bold text-zinc-200">${arr.length ? formatYen(avg) : '-'}</span>
+          </div>
+        `;
+      }).join('');
+
+      // 週別平均
+      const weekBuckets = { 1: [], 2: [], 3: [], 4: [], 5: [] };
+      Object.entries(dailyTotals).forEach(([ds, tot]) => {
+        const day = Number(ds.split('-')[2]);
+        const w = Math.min(5, Math.ceil(day / 7));
+        weekBuckets[w].push(tot);
+      });
+      const maxWeekAvg = Math.max(1, ...Object.values(weekBuckets).map(arr => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0));
+      document.getElementById('week-avg-bars').innerHTML = [1, 2, 3, 4, 5].map(w => {
+        const arr = weekBuckets[w];
+        const avg = arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0;
+        const pct = avg > 0 ? Math.max(6, (avg / maxWeekAvg) * 100) : 0;
+        return `
+          <div class="flex items-center gap-2 text-xs tabular-nums">
+            <span class="w-10 font-bold text-zinc-300">第${w}週</span>
+            <div class="flex-1 h-2.5 bg-zinc-800 rounded-full overflow-hidden"><div class="h-full bg-[#f97316] rounded-full" style="width:${pct}%"></div></div>
+            <span class="w-24 text-right font-bold text-zinc-200">${arr.length ? formatYen(avg) : '-'}</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    /* ================================================================
+     * 8. 関東マップ（Leafletダーク地図・7種別＆単価帯フィルター）
+     * ================================================================ */
+    function initOrUpdateMap() {
+      if (!leafletMap) {
+        leafletMap = L.map('kanto-map').setView([35.36, 139.60], 11);
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+          attribution: '&copy; OpenStreetMap &copy; CARTO',
+          maxZoom: 18
+        }).addTo(leafletMap);
+        mapLayerGroup = L.layerGroup().addTo(leafletMap);
+
+        leafletMap.on('click', (e) => {
+          const label = window.prompt('この場所のピン名・メモを入力（キャンセルで中止）:', '');
+          if (!label || !label.trim()) return;
+          manualPins.push({ id: `p_${Date.now()}`, lat: e.latlng.lat, lng: e.latlng.lng, label: label.trim() });
+          saveAll();
+          initOrUpdateMap();
+          showToast('地図に手動ピンを追加しました', '📍');
+        });
+      }
+
+      document.querySelectorAll('.map-filter-btn').forEach(b => {
+        const active = b.dataset.filter === mapFilter;
+        b.className = `map-filter-btn px-2.5 py-1 rounded-lg border font-bold ${active ? 'bg-[#f97316] border-[#fb923c] text-white' : 'bg-[#1e1e24] border-zinc-700 text-zinc-300'}`;
+      });
+
+      mapLayerGroup.clearLayers();
+      trips.forEach(t => {
+        const band = getBandKey(t.fare);
+        const rt = normalizeRideType(t.type);
+        if (mapFilter !== 'all' && band !== mapFilter) return;
+        if (mapTypeFilter !== 'all' && rt !== mapTypeFilter) return;
+
+        const color = BAND_META[band].color;
+        const pCoord = coordsDict[t.pickup];
+        if (pCoord) {
+          L.circleMarker(pCoord, { radius: band === '9000plus' ? 10 : 7, fillColor: color, color: '#ffffff', weight: 1.5, fillOpacity: 0.88 })
+            .bindPopup(`<div class="text-xs space-y-1"><strong>乗車: ${t.pickup} → ${t.dropoff}</strong><div style="color:${color};font-weight:bold;">${formatYen(t.fare)} (${rt})</div><div>${t.date} / ${t.note || '-'}</div><a href="${buildGoogleMapsRouteUrl(t.pickup, t.dropoff)}" target="_blank" rel="noopener noreferrer" style="color:#38bdf8;font-weight:bold;">Googleマップでルートを開く</a></div>`)
+            .addTo(mapLayerGroup);
+        }
+        if (mapShowDropoff) {
+          const dCoord = coordsDict[t.dropoff];
+          if (dCoord) {
+            L.circleMarker(dCoord, { radius: 5, fillColor: color, color: '#0d0d0f', weight: 1.5, fillOpacity: 0.65 })
+              .bindPopup(`<div class="text-xs space-y-1"><strong>降車: ${t.dropoff}</strong><div>← ${t.pickup} (${rt})</div><div style="color:${color};font-weight:bold;">${formatYen(t.fare)}</div></div>`)
+              .addTo(mapLayerGroup);
+          }
+        }
+      });
+
+      manualPins.forEach(pin => {
+        L.circleMarker([pin.lat, pin.lng], { radius: 8, fillColor: '#c084fc', color: '#ffffff', weight: 1.5, fillOpacity: 0.9 })
+          .bindPopup(`<div class="text-xs"><strong>📍 ${pin.label}</strong><br><a href="https://www.google.com/maps/search/?api=1&query=${pin.lat},${pin.lng}" target="_blank" rel="noopener noreferrer" style="color:#38bdf8;font-weight:bold;">Googleマップで開く</a></div>`)
+          .addTo(mapLayerGroup);
+      });
+
+      setTimeout(() => leafletMap.invalidateSize(), 120);
+    }
+
+    /* ================================================================
+     * 9. CSV書き出し・読み込み・タブ切替
+     * ================================================================ */
+    function exportCSV() {
+      const header = ['date', 'pax', 'pickup', 'dropoff', 'time', 'fare', 'expense', 'type', 'note'];
+      const rows = trips.map(t => header.map(k => `"${String(k === 'type' ? normalizeRideType(t[k]) : (t[k] ?? '')).replace(/"/g, '""')}"`).join(','));
+      const csv = '\uFEFF' + [header.join(','), ...rows].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `taxi_nippo_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('CSVを書き出しました（7種別対応）', '⬇');
+    }
+
+    function importCSV(file) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const lines = String(reader.result || '').replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean);
+        if (lines.length < 2) return;
+        const imported = [];
+        for (let i = 1; i < lines.length; i++) {
+          const cols = lines[i].split(',').map(c => c.replace(/^"|"$/g, '').replace(/""/g, '"'));
+          if (cols.length >= 6) {
+            const note = cols[8] || '';
+            const rawType = cols[7] || detectRideTypeFromNote(note) || '流し';
+            imported.push({
+              id: `csv_${Date.now()}_${i}`,
+              date: cols[0] || INITIAL_DATE,
+              pax: Number(cols[1]) || 1,
+              pickup: cols[2] || '',
+              dropoff: cols[3] || '',
+              time: cols[4] || '',
+              fare: Number(cols[5]) || 0,
+              expense: Number(cols[6]) || 0,
+              type: normalizeRideType(rawType),
+              note
+            });
+          }
+        }
+        if (imported.length > 0) {
+          trips = imported;
+          saveAll();
+          renderAll();
+          showToast(`${imported.length}件のCSVを読み込みました`, '⬆');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function switchTab(tabName) {
+      ['nippo', 'calendar', 'analysis', 'map'].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tabName);
+      });
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        const active = btn.dataset.tab === tabName;
+        btn.className = `tab-btn flex-1 min-w-[82px] px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition border ${active ? 'bg-[#f97316] border-[#fb923c] text-white shadow-lg shadow-orange-900/30' : 'bg-[#1e1e24] border-zinc-800 text-zinc-400 hover:text-white'}`;
+      });
+      if (tabName === 'calendar') renderCalendar();
+      if (tabName === 'analysis') renderAnalysis();
+      if (tabName === 'map') initOrUpdateMap();
+    }
+
+    function renderAll() {
+      renderNippo();
+      renderCalendar();
+      renderAnalysis();
+      renderYoYTab();
+      if (leafletMap) initOrUpdateMap();
+      updateFormGmapLinks();
+    }
+
+    /* ================================================================
+     * 9.5 前年比・過去3年平均比 計算＆描画
+     * ================================================================ */
+    function sumSalesByPredicate(pred) {
+      const rows = trips.filter(pred);
+      const total = rows.reduce((s, t) => s + (Number(t.fare) || 0), 0);
+      const days = new Set(rows.map(t => t.date)).size;
+      const longCount = rows.filter(t => (Number(t.fare) || 0) >= 9000).length;
+      return { total, count: rows.length, days, dailyAvg: days > 0 ? total / days : 0, longCount };
+    }
+
+    function formatDiffBadge(cur, base, labelSuffix = '') {
+      if (base <= 0) return { text: 'データなし', cls: 'text-zinc-500', sub: '比較対象データがありません' };
+      const diff = cur - base;
+      const pct = ((diff / base) * 100).toFixed(1);
+      const sign = diff >= 0 ? '+' : '';
+      return {
+        text: `${sign}${pct}% (${sign}${formatYen(diff)})`,
+        cls: diff >= 0 ? 'text-emerald-400' : 'text-[#f87171]',
+        sub: `${labelSuffix}${formatYen(base)}`
+      };
+    }
+
+    function calc3YearAvg(values) {
+      const available = values.filter(v => v.total > 0);
+      if (available.length === 0) return { avg: 0, yearsUsed: 0, detailText: '過去3年データなし' };
+      const avg = available.reduce((s, v) => s + v.total, 0) / available.length;
+      const detailText = `${available.length}年平均 / ` + available.map(v => `${v.year}年:${formatYen(v.total)}`).join('・');
+      return { avg, yearsUsed: available.length, detailText };
+    }
+
+    function renderComparisonBars(elId, items, highlightYear) {
+      const el = document.getElementById(elId);
+      if (!el) return;
+      const maxVal = Math.max(1, ...items.map(i => i.total));
+      el.innerHTML = items.map(i => {
+        const pct = i.total > 0 ? Math.max(4, (i.total / maxVal) * 100) : 0;
+        const isCur = i.year === highlightYear;
+        return `
+          <div class="flex items-center gap-2 text-xs tabular-nums">
+            <span class="w-14 font-bold ${isCur ? 'text-[#fb923c]' : 'text-zinc-400'}">${i.year}年</span>
+            <div class="flex-1 h-3 rounded-full bg-zinc-800 overflow-hidden">
+              <div class="h-full rounded-full ${isCur ? 'bg-[#f97316]' : 'bg-[#60a5fa]/70'}" style="width:${pct}%"></div>
+            </div>
+            <span class="w-24 text-right font-bold ${i.total > 0 ? (isCur ? 'text-[#fb923c]' : 'text-zinc-200') : 'text-zinc-600'}">${i.total > 0 ? formatYen(i.total) : 'データなし'}</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderNippoYoYStrip(dateStr) {
+      const el = document.getElementById('nippo-yoy-strip');
+      if (!el || !dateStr) return;
+      const [yStr, mStr, dStr] = dateStr.split('-');
+      const y = Number(yStr);
+      const md = `${mStr}-${dStr}`;
+      const cur = sumSalesByPredicate(t => t.date === dateStr).total;
+      const y1 = sumSalesByPredicate(t => t.date === `${y - 1}-${md}`).total;
+      const y2 = sumSalesByPredicate(t => t.date === `${y - 2}-${md}`).total;
+      const y3 = sumSalesByPredicate(t => t.date === `${y - 3}-${md}`).total;
+      const prev = formatDiffBadge(cur, y1, `${y - 1}年同日: `);
+      const avg3 = calc3YearAvg([{ year: y - 1, total: y1 }, { year: y - 2, total: y2 }, { year: y - 3, total: y3 }]);
+      const b3 = formatDiffBadge(cur, avg3.avg, `${avg3.yearsUsed}年平均: `);
+      el.innerHTML = `
+        <span class="px-2.5 py-1 rounded-lg bg-[#0d0d0f] border border-zinc-700 font-bold">
+          前年比: <span class="${prev.cls}">${prev.text}</span>
+        </span>
+        <span class="px-2.5 py-1 rounded-lg bg-[#0d0d0f] border border-orange-500/30 font-bold">
+          過去3年平均比${avg3.yearsUsed ? `(${avg3.yearsUsed}年)` : ''}: <span class="${b3.cls}">${b3.text}</span>
+        </span>
+      `;
+    }
+
+    function renderYoYTab() {
+      const refEl = document.getElementById('yoy-ref-date');
+      if (!refEl) return;
+      if (!refEl.value) refEl.value = yoyRefDate || currentDate;
+      yoyRefDate = refEl.value;
+      const [yStr, mStr, dStr] = yoyRefDate.split('-');
+      const Y = Number(yStr);
+      const M = Number(mStr);
+      const md = `${mStr}-${dStr}`;
+      const ym = `${yStr}-${mStr}`;
+
+      // 1. 毎日比較
+      document.getElementById('yoy-daily-title').textContent = `毎日（${M}月${Number(dStr)}日）の前年比・過去3年平均比`;
+      const dYears = [Y - 3, Y - 2, Y - 1, Y].map(yr => ({ year: yr, ...sumSalesByPredicate(t => t.date === `${yr}-${md}`) }));
+      const dCur = dYears[3];
+      const dPrev = dYears[2];
+      const d3Avg = calc3YearAvg(dYears.slice(0, 3));
+      const dPrevBadge = formatDiffBadge(dCur.total, dPrev.total, `${Y - 1}年同日: `);
+      const d3Badge = formatDiffBadge(dCur.total, d3Avg.avg, `${d3Avg.yearsUsed}年平均: `);
+      document.getElementById('yoy-daily-badge').textContent = d3Avg.yearsUsed ? `${d3Avg.yearsUsed}年平均基準` : '比較データなし';
+      document.getElementById('yoy-daily-cur').textContent = formatYen(dCur.total);
+      document.getElementById('yoy-daily-cur-meta').textContent = `${dCur.count}回 ・ ★9,000+: ${dCur.longCount}回`;
+      document.getElementById('yoy-daily-prev').innerHTML = `<span class="${dPrevBadge.cls}">${dPrevBadge.text}</span>`;
+      document.getElementById('yoy-daily-prev-sub').textContent = dPrevBadge.sub;
+      document.getElementById('yoy-daily-3y').innerHTML = `<span class="${d3Badge.cls}">${d3Badge.text}</span>`;
+      document.getElementById('yoy-daily-3y-sub').textContent = d3Avg.detailText;
+      renderComparisonBars('yoy-daily-bars', dYears, Y);
+
+      // 2. 毎月比較
+      document.getElementById('yoy-monthly-title').textContent = `毎月（${M}月）の前年比・過去3年平均比`;
+      const mYears = [Y - 3, Y - 2, Y - 1, Y].map(yr => ({ year: yr, ...sumSalesByPredicate(t => t.date.startsWith(`${yr}-${mStr}`)) }));
+      const mCur = mYears[3];
+      const mPrev = mYears[2];
+      const m3Avg = calc3YearAvg(mYears.slice(0, 3));
+      const mPrevBadge = formatDiffBadge(mCur.total, mPrev.total, `${Y - 1}年${M}月: `);
+      const m3Badge = formatDiffBadge(mCur.total, m3Avg.avg, `${m3Avg.yearsUsed}年平均: `);
+      document.getElementById('yoy-monthly-badge').textContent = m3Avg.yearsUsed ? `${m3Avg.yearsUsed}年平均基準` : '比較データなし';
+      document.getElementById('yoy-monthly-cur').textContent = formatYen(mCur.total);
+      document.getElementById('yoy-monthly-cur-meta').textContent = `営業${mCur.days}日 ・ 1日平均 ${formatYen(mCur.dailyAvg)} ・ ★${mCur.longCount}`;
+      document.getElementById('yoy-monthly-prev').innerHTML = `<span class="${mPrevBadge.cls}">${mPrevBadge.text}</span>`;
+      document.getElementById('yoy-monthly-prev-sub').textContent = mPrevBadge.sub;
+      document.getElementById('yoy-monthly-3y').innerHTML = `<span class="${m3Badge.cls}">${m3Badge.text}</span>`;
+      document.getElementById('yoy-monthly-3y-sub').textContent = m3Avg.detailText;
+      renderComparisonBars('yoy-monthly-bars', mYears, Y);
+
+      // 12ヶ月一覧
+      document.getElementById('yoy-12m-caption').textContent = `${Y}年 1月〜12月 前年比・過去3年平均比一覧`;
+      document.getElementById('yoy-12m-tbody').innerHTML = Array.from({ length: 12 }, (_, idx) => {
+        const mm = String(idx + 1).padStart(2, '0');
+        const c = sumSalesByPredicate(t => t.date.startsWith(`${Y}-${mm}`));
+        const p1 = sumSalesByPredicate(t => t.date.startsWith(`${Y - 1}-${mm}`));
+        const p2 = sumSalesByPredicate(t => t.date.startsWith(`${Y - 2}-${mm}`));
+        const p3 = sumSalesByPredicate(t => t.date.startsWith(`${Y - 3}-${mm}`));
+        const bPrev = formatDiffBadge(c.total, p1.total);
+        const avg = calc3YearAvg([{ year: Y - 1, total: p1.total }, { year: Y - 2, total: p2.total }, { year: Y - 3, total: p3.total }]);
+        const b3 = formatDiffBadge(c.total, avg.avg);
+        return `
+          <tr class="${mm === mStr ? 'bg-[#f97316]/10' : 'hover:bg-[#1e1e24]/50'}">
+            <td class="py-1.5 px-2 border-b border-zinc-800 font-bold">${idx + 1}月</td>
+            <td class="py-1.5 px-2 border-b border-zinc-800 text-right font-bold text-[#60a5fa]">${c.total > 0 ? formatYen(c.total) : '-'}</td>
+            <td class="py-1.5 px-2 border-b border-zinc-800 text-right">${c.days || '-'}</td>
+            <td class="py-1.5 px-2 border-b border-zinc-800 text-right">${c.days ? formatYen(c.dailyAvg) : '-'}</td>
+            <td class="py-1.5 px-2 border-b border-zinc-800 text-right text-[#fb923c]">${c.longCount || '-'}</td>
+            <td class="py-1.5 px-2 border-b border-zinc-800 text-right font-bold ${c.total > 0 ? bPrev.cls : 'text-zinc-600'}">${c.total > 0 ? bPrev.text.split(' ')[0] : '-'}</td>
+            <td class="py-1.5 px-2 border-b border-zinc-800 text-right font-bold ${c.total > 0 ? b3.cls : 'text-zinc-600'}">${c.total > 0 ? b3.text.split(' ')[0] : '-'}</td>
+          </tr>
+        `;
+      }).join('');
+
+      // 3. 毎年比較
+      document.getElementById('yoy-annual-title').textContent = `毎年（${Y}年）の前年比・過去3年平均比`;
+      const aYears = [Y - 3, Y - 2, Y - 1, Y].map(yr => ({ year: yr, ...sumSalesByPredicate(t => t.date.startsWith(`${yr}-`)) }));
+      const aCur = aYears[3];
+      const aPrev = aYears[2];
+      const a3Avg = calc3YearAvg(aYears.slice(0, 3));
+      const aPrevBadge = formatDiffBadge(aCur.total, aPrev.total, `${Y - 1}年年間: `);
+      const a3Badge = formatDiffBadge(aCur.total, a3Avg.avg, `${a3Avg.yearsUsed}年平均: `);
+      document.getElementById('yoy-annual-badge').textContent = a3Avg.yearsUsed ? `${a3Avg.yearsUsed}年平均基準` : '比較データなし';
+      document.getElementById('yoy-annual-cur').textContent = formatYen(aCur.total);
+      document.getElementById('yoy-annual-cur-meta').textContent = `営業${aCur.days}日 ・ 1日平均 ${formatYen(aCur.dailyAvg)} ・ ★${aCur.longCount}`;
+      document.getElementById('yoy-annual-prev').innerHTML = `<span class="${aPrevBadge.cls}">${aPrevBadge.text}</span>`;
+      document.getElementById('yoy-annual-prev-sub').textContent = aPrevBadge.sub;
+      document.getElementById('yoy-annual-3y').innerHTML = `<span class="${a3Badge.cls}">${a3Badge.text}</span>`;
+      document.getElementById('yoy-annual-3y-sub').textContent = a3Avg.detailText;
+      renderComparisonBars('yoy-annual-bars', aYears, Y);
+      document.getElementById('yoy-annual-tbody').innerHTML = aYears.slice().reverse().map(a => `
+        <tr class="${a.year === Y ? 'bg-[#f97316]/10' : 'hover:bg-[#1e1e24]/50'}">
+          <td class="py-1.5 px-2 border-b border-zinc-800 font-bold ${a.year === Y ? 'text-[#fb923c]' : ''}">${a.year}年</td>
+          <td class="py-1.5 px-2 border-b border-zinc-800 text-right font-bold text-[#60a5fa]">${a.total > 0 ? formatYen(a.total) : 'データなし'}</td>
+          <td class="py-1.5 px-2 border-b border-zinc-800 text-right">${a.days || '-'}</td>
+          <td class="py-1.5 px-2 border-b border-zinc-800 text-right">${a.days ? formatYen(a.dailyAvg) : '-'}</td>
+          <td class="py-1.5 px-2 border-b border-zinc-800 text-right">${a.count || '-'}</td>
+          <td class="py-1.5 px-2 border-b border-zinc-800 text-right text-[#fb923c]">${a.longCount || '-'}</td>
+        </tr>
+      `).join('');
+    }
+
+    /* ================================================================
+     * 10. イベントバインディング初期化
+     * ================================================================ */
+    function init() {
+      renderChips();
+      syncToggleButtons();
+      switchTab('nippo');
+      renderNippo();
+      updateFormGmapLinks();
+      bindGoogleMapsAnchors(document);
+
+      document.querySelectorAll('.tab-btn').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+      document.querySelectorAll('.pax-btn').forEach(b => b.addEventListener('click', () => { selectedPax = Number(b.dataset.pax); syncToggleButtons(); }));
+      document.querySelectorAll('.type-btn').forEach(b => b.addEventListener('click', () => {
+        selectedType = normalizeRideType(b.dataset.type);
+        manualTypeOverride = true;
+        syncToggleButtons();
+      }));
+
+      document.getElementById('trip-note').addEventListener('input', () => applyAutoTypeFromNote(false));
+
+      const bindMeta = (id, key, isNum = false) => {
+        const el = document.getElementById(id);
+        el.addEventListener('input', () => {
+          const meta = getDayMeta(currentDate);
+          meta[key] = isNum ? (el.value === '' ? '' : Number(el.value)) : el.value;
+          saveAll();
+          renderNippo();
+        });
+      };
+      bindMeta('nippo-driver', 'driver');
+      bindMeta('nippo-weather', 'weather');
+      bindMeta('nippo-start-time', 'startTime');
+      bindMeta('nippo-end-time', 'endTime');
+      bindMeta('nippo-break-place', 'breakPlace');
+      bindMeta('nippo-break-time', 'breakTime');
+      bindMeta('nippo-general-note', 'generalNote');
+      bindMeta('meter-end', 'meterEnd', true);
+      bindMeta('meter-start', 'meterStart', true);
+      bindMeta('meter-private-dist', 'privateDist', true);
+      bindMeta('meter-biz-dist', 'bizDist', true);
+      bindMeta('meter-fuel', 'fuel', true);
+      bindMeta('idx-total-dist', 'idxTotalDist', true);
+      bindMeta('idx-biz-dist', 'idxBizDist', true);
+      bindMeta('idx-after', 'idxAfter', true);
+      bindMeta('idx-pickup-rate', 'idxPickupRate', true);
+
+      document.getElementById('nippo-date').addEventListener('change', (e) => {
+        if (!e.target.value) return;
+        currentDate = e.target.value;
+        selectedCalDate = currentDate;
+        renderNippo();
+      });
+
+      document.getElementById('toggle-empty-rows').addEventListener('change', renderNippo);
+      ['trip-pickup', 'trip-dropoff', 'gmap-quick-input'].forEach(id => {
+        document.getElementById(id).addEventListener('input', updateFormGmapLinks);
+      });
+
+      const applyQuick = (targetId) => {
+    function switchTab(tabName) {
+      ['nippo', 'calendar', 'analysis', 'yoy', 'map'].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tabName);
+      });
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        const active = btn.dataset.tab === tabName;
+        btn.className = `tab-btn flex-1 min-w-[82px] px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition border ${active ? 'bg-[#f97316] border-[#fb923c] text-white shadow-lg shadow-orange-900/30' : 'bg-[#1e1e24] border-zinc-800 text-zinc-400 hover:text-white'}`;
+      });
+      if (tabName === 'calendar') renderCalendar();
+      if (tabName === 'analysis') renderAnalysis();
+      if (tabName === 'yoy') renderYoYTab();
+      if (tabName === 'map') initOrUpdateMap();
+    }
+
+    /* ================================================================
+     * 9.6 本日の予測売上（過去データ / リアルタイム着地 / 月間目標クリア）
+     * ================================================================ */
+    function parseTimeToMins(t) {
+      if (!t || !t.includes(':')) return null;
+      const [h, m] = t.split(':').map(Number);
+      if (Number.isNaN(h) || Number.isNaN(m)) return null;
+      return h * 60 + m;
+    }
+
+    function renderDailyForecast(dateStr, actualFare, dayTrips, meta) {
+      const histValEl = document.getElementById('fc-hist-val');
+      if (!histValEl) return;
+
+      const [yStr, mStr, dStr] = dateStr.split('-');
+      const Y = Number(yStr);
+      const md = `${mStr}-${dStr}`;
+      const targetDow = new Date(Y, Number(mStr) - 1, Number(dStr)).getDay();
+
+      // 1) 過去データ予測（同曜日平均・前年同日・過去3年同日平均）
+      const dailyTotals = {};
+      trips.forEach(t => {
+        if (t.date === dateStr) return;
+        dailyTotals[t.date] = (dailyTotals[t.date] || 0) + (Number(t.fare) || 0);
+      });
+
+      const sameDowTotals = Object.entries(dailyTotals)
+        .filter(([ds]) => {
+          const [yy, mm, dd] = ds.split('-').map(Number);
+          return new Date(yy, mm - 1, dd).getDay() === targetDow;
+        })
+        .map(([, tot]) => tot);
+      const dowAvg = sameDowTotals.length > 0 ? sameDowTotals.reduce((a, b) => a + b, 0) / sameDowTotals.length : 0;
+
+      const y1 = dailyTotals[`${Y - 1}-${md}`] || 0;
+      const y2 = dailyTotals[`${Y - 2}-${md}`] || 0;
+      const y3 = dailyTotals[`${Y - 3}-${md}`] || 0;
+      const y3AvgObj = calc3YearAvg([
+        { year: Y - 1, total: y1 },
+        { year: Y - 2, total: y2 },
+        { year: Y - 3, total: y3 }
+      ]);
+
+      const components = [];
+      if (dowAvg > 0) components.push({ label: `同曜日平均`, val: dowAvg });
+      if (y1 > 0) components.push({ label: `前年同日`, val: y1 });
+      if (y3AvgObj.avg > 0) components.push({ label: `3年平均`, val: y3AvgObj.avg });
+
+      const histForecast = components.length > 0
+        ? components.reduce((s, c) => s + c.val, 0) / components.length
+        : 0;
+
+      if (histForecast > 0) {
+        histValEl.textContent = formatYen(histForecast);
+        document.getElementById('fc-hist-meta').textContent = components
+          .map(c => `${c.label}: ${formatYen(c.val)}`)
+          .join(' ／ ');
+      } else {
+        histValEl.textContent = 'データなし';
+        document.getElementById('fc-hist-meta').textContent = '過去の日報が増えると自動算出されます';
+      }
+
+      // 2) リアルタイム着地予測
+      const plannedInput = document.getElementById('forecast-planned-hours');
+      const elapsedInput = document.getElementById('forecast-elapsed-hours');
+      let plannedH = parseFloat(plannedInput?.value);
+      if (!(plannedH > 0)) {
+        const sm = parseTimeToMins(meta?.startTime);
+        const em = parseTimeToMins(meta?.endTime);
+        if (sm !== null && em !== null) {
+          let diff = em - sm;
+          if (diff <= 0) diff += 24 * 60;
+          plannedH = diff / 60;
+        } else {
+          plannedH = 7;
+        }
+      }
+
+      let elapsedH = parseFloat(elapsedInput?.value);
+      if (Number.isNaN(elapsedH) || elapsedInput?.value === '') {
+        const sm = parseTimeToMins(meta?.startTime);
+        const lastTripWithTime = [...dayTrips].reverse().find(t => t.time && t.time.includes(':'));
+        if (sm !== null && lastTripWithTime) {
+          let diff = parseTimeToMins(lastTripWithTime.time) - sm;
+          if (diff < 0) diff += 24 * 60;
+          elapsedH = diff / 60;
+        } else {
+          elapsedH = 0;
+        }
+      }
+
+      const liveValEl = document.getElementById('fc-live-val');
+      const liveMetaEl = document.getElementById('fc-live-meta');
+      if (elapsedH > 0 && actualFare > 0) {
+        const pacePerH = actualFare / elapsedH;
+        const projected = pacePerH * plannedH;
+        liveValEl.textContent = formatYen(projected);
+        liveMetaEl.textContent = `時速 ${formatYen(pacePerH)}/h × 予定 ${plannedH.toFixed(1)}h（経過 ${elapsedH.toFixed(1)}h）`;
+      } else if (elapsedH <= 0) {
+        liveValEl.textContent = '経過時間を入力';
+        liveMetaEl.textContent = '「経過(h)」または明細の降車時刻を入れると着地予測が出ます';
+      } else {
+        liveValEl.textContent = formatYen(0);
+        liveMetaEl.textContent = `経過 ${elapsedH.toFixed(1)}h ／ 運賃を入力すると自動計算`;
+      }
+
+      // 3) 月間目標クリア目安
+      const goalMonthly = Number(document.getElementById('goal-monthly')?.value) || 0;
+      const remDays = Math.max(1, Number(document.getElementById('goal-rem-days')?.value) || 1);
+      const monthPrefix = `${yStr}-${mStr}`;
+      const monthSales = trips.filter(t => t.date.startsWith(monthPrefix)).reduce((s, t) => s + (Number(t.fare) || 0), 0);
+      const remMonth = Math.max(0, goalMonthly - monthSales);
+      const neededDaily = remMonth / remDays;
+
+      document.getElementById('fc-goal-val').textContent = `${formatYen(neededDaily)} / 日`;
+      document.getElementById('fc-goal-meta').textContent = `月目標 ${formatYen(goalMonthly)} − 今月累計 ${formatYen(monthSales)} ÷ 残${remDays}日`;
+
+      // 4) 進捗バー（現在売上 vs 過去データ予測）
+      const progBar = document.getElementById('fc-progress-bar');
+      const progLabel = document.getElementById('fc-progress-label');
+      if (histForecast > 0) {
+        const pct = Math.min(100, (actualFare / histForecast) * 100);
+        const rem = Math.max(0, histForecast - actualFare);
+        progBar.style.width = `${pct.toFixed(1)}%`;
+        progLabel.textContent = `${pct.toFixed(1)}% 達成（${formatYen(actualFare)} / 目安 ${formatYen(histForecast)}・${rem > 0 ? `あと ${formatYen(rem)}` : 'クリア！'}）`;
+      } else {
+        progBar.style.width = '0%';
+        progLabel.textContent = `現在 ${formatYen(actualFare)}（過去データ蓄積後に達成率を表示）`;
+      }
+    }
+
+    /* ================================================================
+     * 9.5 前年比・過去3年平均比 計算＆描画
+     * ================================================================ */
+        updateFormGmapLinks();
+      };
+      document.getElementById('gmap-set-pickup').addEventListener('click', () => applyQuick('trip-pickup'));
+      document.getElementById('gmap-set-dropoff').addEventListener('click', () => applyQuick('trip-dropoff'));
+
+      document.getElementById('btn-save-trip').addEventListener('click', () => {
+        const pickup = document.getElementById('trip-pickup').value.trim();
+        const dropoff = document.getElementById('trip-dropoff').value.trim();
+        const fare = Number(document.getElementById('trip-fare').value) || 0;
+        const note = document.getElementById('trip-note').value.trim();
+        if (!pickup && !fare) { showToast('乗車地または運賃を入力してください', '⚠️'); return; }
+        const finalType = normalizeRideType(selectedType);
+        const payload = {
+          date: currentDate,
+          pax: selectedPax,
+          pickup,
+          dropoff,
+          time: document.getElementById('trip-time').value,
+          fare,
+          expense: Number(document.getElementById('trip-expense').value) || 0,
+          type: finalType,
+          note
+        };
+        if (editingTripId) {
+          trips = trips.map(t => t.id === editingTripId ? { ...t, ...payload } : t);
+          showToast('明細を更新しました', '✎');
+        } else {
+          trips.push({ id: `t_${Date.now()}`, ...payload });
+          showToast(fare >= 9000 ? `★ ロング（${finalType}）を追加しました！` : `日報に追加しました（${finalType}）`, fare >= 9000 ? '★' : '✅');
+        }
+        saveAll();
+        resetTripForm();
+        renderAll();
+      });
+      document.getElementById('btn-cancel-edit').addEventListener('click', resetTripForm);
+
+      document.getElementById('cal-prev').addEventListener('click', () => { calMonth--; if (calMonth < 0) { calMonth = 11; calYear--; } renderCalendar(); });
+      document.getElementById('cal-next').addEventListener('click', () => { calMonth++; if (calMonth > 11) { calMonth = 0; calYear++; } renderCalendar(); });
+      document.getElementById('btn-open-selected-nippo').addEventListener('click', () => {
+        currentDate = selectedCalDate;
+        renderNippo();
+        switchTab('nippo');
+      });
+
+      document.querySelectorAll('.band-btn').forEach(b => b.addEventListener('click', () => { selectedBand = b.dataset.band; renderAnalysis(); }));
+      document.getElementById('goal-monthly').addEventListener('input', () => { renderAnalysis(); renderNippo(); });
+      document.getElementById('goal-rem-days').addEventListener('input', () => { renderAnalysis(); renderNippo(); });
+      document.getElementById('forecast-elapsed-hours').addEventListener('input', renderNippo);
+      document.getElementById('forecast-planned-hours').addEventListener('input', renderNippo);
+
+      document.getElementById('yoy-ref-date').addEventListener('change', (e) => {
+        if (!e.target.value) return;
+        yoyRefDate = e.target.value;
+        renderYoYTab();
+      });
+      document.getElementById('yoy-sync-current').addEventListener('click', () => {
+        yoyRefDate = currentDate;
+        document.getElementById('yoy-ref-date').value = currentDate;
+        renderYoYTab();
+        showToast(`基準日を ${currentDate} に合わせました`, '📈');
+      });
+
+      document.querySelectorAll('.map-filter-btn').forEach(b => b.addEventListener('click', () => { mapFilter = b.dataset.filter; initOrUpdateMap(); }));
+      document.getElementById('map-type-filter').addEventListener('change', (e) => { mapTypeFilter = e.target.value; initOrUpdateMap(); });
+      document.getElementById('map-show-dropoff').addEventListener('change', (e) => { mapShowDropoff = e.target.checked; initOrUpdateMap(); });
+
+      document.getElementById('btn-export-csv').addEventListener('click', exportCSV);
+      document.getElementById('input-import-csv').addEventListener('change', (e) => {
+        if (e.target.files?.[0]) importCSV(e.target.files[0]);
+      });
+      document.getElementById('btn-clear-data').addEventListener('click', () => {
+        const panel = document.getElementById('gmap-fallback-panel');
+        if (panel && !panel.classList.contains('hidden')) panel.classList.add('hidden');
+        trips = [];
+        manualPins = [];
+        saveAll();
+        renderAll();
+        showToast('サンプルデータ・明細を消去しました（CSV読込で復元可能）', '🗑');
+      });
+
+      document.getElementById('gmap-fallback-close').addEventListener('click', () => {
+        document.getElementById('gmap-fallback-panel').classList.add('hidden');
+      });
+      document.getElementById('gmap-fallback-copy').addEventListener('click', () => {
+        const url = document.getElementById('gmap-fallback-url').textContent;
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+        showToast('URLをコピーしました', '📋');
+      });
+    }
+
+    window.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
+</html>
