@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>売上分析</title>
+  <style>
+    body{margin:0;padding:12px;background:#0d0d0f;color:#f3f4f6;font-family:-apple-system,sans-serif;}
+    .wrap{max-width:640px;margin:0 auto;}
+    .nav{display:flex;gap:6px;margin-bottom:12px;overflow-x:auto;}
+    .nav a{color:#fff;background:#1f1f25;border:1px solid #2d2d36;padding:8px 12px;border-radius:10px;text-decoration:none;font-size:13px;white-space:nowrap;}
+    .nav a.active{background:#f97316;border-color:#f97316;font-weight:700;}
+    .card{background:#16161a;border:1px solid #2d2d36;border-radius:12px;padding:12px;margin-bottom:12px;}
+    select{width:100%;padding:10px;border-radius:10px;border:1px solid #2d2d36;background:#1f1f25;color:#fff;font-size:14px;box-sizing:border-box;}
+    .kpi{display:flex;justify-content:space-between;gap:8px;margin-top:10px;}
+    .kpi div{flex:1;background:#1f1f25;border:1px solid #2d2d36;border-radius:8px;padding:8px;text-align:center;}
+    .kpi span{display:block;font-size:11px;color:#9ca3af;}
+    .kpi b{font-size:14px;}
+    h3{margin:0 0 8px;font-size:14px;}
+    .row{padding:8px 0;border-bottom:1px solid #2d2d36;}
+    .row:last-child{border-bottom:none;}
+    .rtop{display:flex;justify-content:space-between;font-size:13px;gap:8px;}
+    .rsub{display:flex;justify-content:space-between;font-size:11px;color:#9ca3af;margin-top:2px;}
+    .bar-bg{background:#1f1f25;border-radius:999px;height:6px;margin-top:5px;overflow:hidden;}
+    .bar-fill{background:#f97316;height:100%;}
+    .rank{color:#f97316;font-weight:700;margin-right:6px;}
+    .sub{color:#9ca3af;font-size:12px;}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav class="nav">
+      <a href="index.html">日報</a>
+      <a href="calendar.html">カレンダー</a>
+      <a class="active" href="analysis.html">分析</a>
+      <a href="map.html">マップ</a>
+    </nav>
+
+    <div class="card">
+      <select id="month">
+        <option value="all">全期間</option>
+        <option value="2026-12" selected>2026年12月</option>
+        <option value="2026-11">2026年11月</option>
+        <option value="2026-10">2026年10月</option>
+      </select>
+      <div class="kpi">
+        <div><span>売上合計</span><b id="sum">0円</b></div>
+        <div><span>回数</span><b id="cnt">0回</b></div>
+        <div><span>平均単価</span><b id="avg">0円</b></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>乗車地 単価ランキング（平均単価順）</h3>
+      <div id="pickupRank"></div>
+    </div>
+
+    <div class="card">
+      <h3>乗車区分別（8種）</h3>
+      <div id="typeList"></div>
+    </div>
+
+    <div class="card">
+      <h3>5,000円〜8,999円 乗車地ランキング</h3>
+      <div id="rank5000"></div>
+    </div>
+
+    <div class="card">
+      <h3>9,000円以上 乗車地ランキング</h3>
+      <div id="rank9000"></div>
+    </div>
+  </div>
+
+  <script>
+    const KEY = 'taxi_sales_app_v2';
+    const TYPES = ['流し','駅だし','付け待ち','無線','Uber一般','Uber予約','Sライド','予約'];
+    const fmt = (n) => Number(n || 0).toLocaleString('ja-JP') + '円';
+
+    function loadTrips() {
+      try { return Object.assign({ trips: [] }, JSON.parse(localStorage.getItem(KEY) || '{}')).trips || []; }
+      catch { return []; }
+    }
+
+    function buildPickupRangeRank(trips, minFare, maxFare) {
+      const map = new Map();
+      trips.forEach(t => {
+        const fare = Number(t.fare || 0);
+        if (fare < minFare) return;
+        if (maxFare !== null && fare >= maxFare) return;
+        const p = String(t.pickup || '').trim();
+        if (!p) return;
+        const cur = map.get(p) || { name: p, cnt: 0, sum: 0 };
+        cur.cnt += 1;
+        cur.sum += fare;
+        map.set(p, cur);
+      });
+      return [...map.values()]
+        .sort((a, b) => b.cnt - a.cnt || b.sum - a.sum)
+        .slice(0, 10);
+    }
+
+    function renderRangeList(elId, rows, label) {
+      const el = document.getElementById(elId);
+      if (!rows.length) {
+        el.innerHTML = `<div class="sub">${label}の乗車地データなし</div>`;
+        return;
+      }
+      const maxCnt = rows[0].cnt;
+      el.innerHTML = rows.map((r, i) => {
+        const pct = maxCnt ? Math.round((r.cnt / maxCnt) * 100) : 0;
+        const avg = Math.round(r.sum / r.cnt);
+        return `<div class="row"><div class="rtop"><span><span class="rank">${i + 1}位</span><b>${r.name}</b></span><b>${r.cnt}回</b></div><div class="rsub"><span>合計 ${fmt(r.sum)} / 平均 ${fmt(avg)}</span><span>${label}</span></div><div class="bar-bg"><div class="bar-fill" style="width:${pct}%"></div></div></div>`;
+      }).join('');
+    }
+
+    function render() {
+      const m = document.getElementById('month').value;
+      const all = loadTrips();
+      const trips = m === 'all' ? all : all.filter(t => String(t.date || '').startsWith(m));
+      const total = trips.reduce((a, b) => a + Number(b.fare || 0), 0);
+      const cnt = trips.length;
+      document.getElementById('sum').textContent = fmt(total);
+      document.getElementById('cnt').textContent = cnt + '回';
+      document.getElementById('avg').textContent = fmt(cnt ? Math.round(total / cnt) : 0);
+
+      // 乗車地 単価ランキング（平均単価が高い順）
+      const pMap = new Map();
+      trips.forEach(t => {
+        const p = String(t.pickup || '').trim();
+        if (!p) return;
+        const cur = pMap.get(p) || { name: p, cnt: 0, sum: 0 };
+        cur.cnt += 1;
+        cur.sum += Number(t.fare || 0);
+        pMap.set(p, cur);
+      });
+      const pRows = [...pMap.values()]
+        .map(r => ({ ...r, avg: Math.round(r.sum / r.cnt) }))
+        .sort((a, b) => b.avg - a.avg || b.cnt - a.cnt);
+      const maxAvg = pRows.length ? pRows[0].avg : 0;
+
+      document.getElementById('pickupRank').innerHTML = pRows.length ? pRows.map((r, i) => {
+        const pct = maxAvg ? Math.round((r.avg / maxAvg) * 100) : 0;
+        return `<div class="row"><div class="rtop"><span><span class="rank">${i + 1}位</span><b>${r.name}</b></span><b>${fmt(r.avg)}</b></div><div class="rsub"><span>${r.cnt}回 / 合計 ${fmt(r.sum)}</span><span>平均単価</span></div><div class="bar-bg"><div class="bar-fill" style="width:${pct}%"></div></div></div>`;
+      }).join('') : '<div class="sub">乗車地データなし</div>';
+
+      document.getElementById('typeList').innerHTML = TYPES.map(tp => {
+        const list = trips.filter(t => t.type === tp);
+        const sum = list.reduce((a, b) => a + Number(b.fare || 0), 0);
+        const avg = list.length ? Math.round(sum / list.length) : 0;
+        const pct = total ? Math.round((sum / total) * 100) : 0;
+        return `<div class="row"><div class="rtop"><b>${tp}</b><b>${fmt(sum)}</b></div><div class="rsub"><span>${list.length}回 / 平均 ${fmt(avg)}</span><span>${pct}%</span></div><div class="bar-bg"><div class="bar-fill" style="width:${pct}%"></div></div></div>`;
+      }).join('');
+
+      renderRangeList('rank5000', buildPickupRangeRank(trips, 5000, 9000), '5,000〜8,999円');
+      renderRangeList('rank9000', buildPickupRangeRank(trips, 9000, null), '9,000円〜');
+    }
+
+    document.getElementById('month').onchange = render;
+    render();
+  </script>
+</body>
+</html>
