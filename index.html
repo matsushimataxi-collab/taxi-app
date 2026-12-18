@@ -13,9 +13,11 @@
     .card{background:#16161a;border:1px solid #2d2d36;border-radius:12px;padding:12px;margin-bottom:12px;}
     input,select,button{width:100%;padding:10px;margin-top:6px;border-radius:10px;border:1px solid #2d2d36;background:#1f1f25;color:#fff;font-size:15px;box-sizing:border-box;}
     button.main{background:#f97316;border-color:#f97316;font-weight:700;}
-    .row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #2d2d36;}
+    .row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #2d2d36;}
+    .row:last-child{border-bottom:none;}
     .del{width:auto;padding:6px 10px;margin:0;background:#2a1215;color:#fca5a5;font-size:12px;}
     .kpi{display:flex;gap:16px;font-weight:700;}
+    .sub{color:#9ca3af;font-size:12px;}
   </style>
 </head>
 <body>
@@ -36,8 +38,14 @@
 
     <div class="card">
       <select id="type">
-        <option>流し</option><option>付け待ち</option><option>無線</option>
-        <option>アプリ</option><option>予約</option><option>チケット・福祉</option><option>その他</option>
+        <option>流し</option>
+        <option>駅だし</option>
+        <option>付け待ち</option>
+        <option>無線</option>
+        <option>Uber一般</option>
+        <option>Uber予約</option>
+        <option>Sライド</option>
+        <option>予約</option>
       </select>
       <input type="number" id="fare" placeholder="運賃（円）" inputmode="numeric" />
       <input type="text" id="memo" placeholder="メモ（例：横須賀中央 → 横浜駅）" />
@@ -64,9 +72,11 @@
       const items = s.trips.filter(t => t.date === day);
       document.getElementById('sum').textContent = fmt(items.reduce((a, b) => a + Number(b.fare || 0), 0));
       document.getElementById('cnt').textContent = items.length + '回';
+
       document.getElementById('list').innerHTML = items.length ? items.map(t =>
-        `<div class="row"><div><b>${t.type}</b> <small>${t.memo || ''}</small></div><div><b>${fmt(t.fare)}</b> <button class="del" data-id="${t.id}">削除</button></div></div>`
-      ).join('') : '<div style="color:#9ca3af;">明細なし</div>';
+        `<div class="row"><div><b>${t.type}</b> <small>${t.memo || ''}</small></div><div style="white-space:nowrap;"><b>${fmt(t.fare)}</b> <button class="del" data-id="${t.id}">削除</button></div></div>`
+      ).join('') : '<div class="sub">明細なし</div>';
+
       document.querySelectorAll('.del').forEach(b => b.onclick = () => {
         const next = load();
         next.trips = next.trips.filter(x => String(x.id) !== b.dataset.id);
@@ -78,7 +88,13 @@
       const fare = Number(document.getElementById('fare').value);
       if (!fare) return;
       const next = load();
-      next.trips.push({ id: Date.now(), date: dEl.value, type: document.getElementById('type').value, fare, memo: document.getElementById('memo').value.trim() });
+      next.trips.push({
+        id: Date.now(),
+        date: dEl.value,
+        type: document.getElementById('type').value,
+        fare,
+        memo: document.getElementById('memo').value.trim()
+      });
       save(next);
       document.getElementById('fare').value = '';
       document.getElementById('memo').value = '';
@@ -87,7 +103,9 @@
 
     document.getElementById('csv').onclick = () => {
       const s = load();
-      const csv = '\uFEFFdate,type,fare,memo\n' + s.trips.map(t => [t.date, t.type, t.fare, `"${(t.memo||'').replace(/"/g,'""')}"`].join(',')).join('\n');
+      const csv = '\uFEFFdate,type,fare,memo\n' + s.trips.map(t => [
+        t.date, t.type, t.fare, `"${(t.memo||'').replace(/"/g,'""')}"`
+      ].join(',')).join('\n');
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
       a.download = `taxi_${dEl.value}.csv`;
