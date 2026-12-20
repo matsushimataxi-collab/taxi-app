@@ -1,0 +1,39 @@
+<!-- 編集モーダル（bodyの末尾あたりに追加） -->
+<div id="editModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:999;align-items:flex-end;justify-content:center;">
+  <div style="width:100%;max-width:560px;background:#121a26;border:1px solid #243247;border-radius:16px 16px 0 0;padding:14px;color:#f3f4f6;box-sizing:border-box;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <b>乗車記録を編集</b>
+      <button type="button" id="closeEditModal" style="width:auto;padding:4px 10px;margin:0;background:#1f2937;border:1px solid #374151;color:#fff;border-radius:8px;">閉じる</button>
+    </div>
+
+    <label style="font-size:12px;color:#93c5fd;">日付（ここだけ変えればOK）</label>
+    <input type="date" id="editDate" />
+
+    <label style="font-size:12px;color:#93c5fd;">区分</label>
+    <input type="text" id="editType" placeholder="流し / 駅出し / Uber一般 など" />
+
+    <label style="font-size:12px;color:#93c5fd;">乗車地 / 降車地</label>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <input type="text" id="editPickup" placeholder="乗車地" />
+      <input type="text" id="editDropoff" placeholder="降車地" />
+    </div>
+
+    <label style="font-size:12px;color:#93c5fd;">経由地（最大3箇所）</label>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;">
+      <input type="text" id="editVia1" placeholder="経由1" />
+      <input type="text" id="editVia2" placeholder="経由2" />
+      <input type="text" id="editVia3" placeholder="経由3" />
+    </div>
+
+    <label style="font-size:12px;color:#93c5fd;">運賃（円）/ メモ</label>
+    <div style="display:grid;grid-template-columns:1fr 1.5fr;gap:8px;">
+      <input type="number" id="editFare" inputmode="numeric" />
+      <input type="text" id="editMemo" placeholder="メモ" />
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;">
+      <button type="button" id="saveEditBtn" style="background:#f97316;border:none;color:#fff;font-weight:700;padding:11px;border-radius:10px;">変更を保存</button>
+      <button type="button" id="deleteFromEditBtn" style="background:#2a1215;border:1px solid #5c2329;color:#fca5a5;padding:11px;border-radius:10px;">この記録を削除</button>
+    </div>
+  </div>
+</div>
