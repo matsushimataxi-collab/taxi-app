@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>分析</title>
+  <style>
+    body{margin:0;padding:12px;background:#0d0d0f;color:#f3f4f6;font-family:-apple-system,sans-serif;}
+    .wrap{max-width:640px;margin:0 auto;}
+    .nav{display:flex;gap:6px;margin-bottom:12px;overflow-x:auto;}
+    .nav a{color:#fff;background:#1f1f25;border:1px solid #2d2d36;padding:8px 12px;border-radius:10px;text-decoration:none;font-size:13px;white-space:nowrap;}
+    .nav a.active{background:#f97316;border-color:#f97316;font-weight:700;}
+    .card{background:#16161a;border:1px solid #2d2d36;border-radius:12px;padding:12px;margin-bottom:12px;overflow:hidden;}
+    .card-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;}
+    .card-head b{font-size:15px;}
+    .filter-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;}
+    .filter-grid label{display:block;font-size:11px;color:#9ca3af;margin-bottom:4px;}
+    input,select,button{width:100%;max-width:100%;min-width:0;padding:9px 10px;border-radius:10px;border:1px solid #2d2d36;background:#1f1f25;color:#fff;font-size:14px;box-sizing:border-box;}
+    input[type="date"]{-webkit-appearance:none;appearance:none;min-height:40px;}
+    .preset-row{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;}
+    .preset-row button{width:auto;padding:6px 10px;font-size:12px;background:#26262f;border-color:#3b3b49;}
+    .kpi{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px;}
+    .kpi div{background:#1f1f25;border:1px solid #2d2d36;border-radius:8px;padding:8px;text-align:center;}
+    .kpi span{display:block;font-size:11px;color:#9ca3af;}
+    .kpi b{font-size:14px;}
+    .row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid #2d2d36;}
+    .row:last-child{border-bottom:none;}
+    .row-main{flex:1;min-width:0;}
+    .sub{color:#9ca3af;font-size:12px;margin-top:2px;word-break:break-word;}
+    .avg-val{color:#ffffff;font-weight:700;font-size:14px;white-space:nowrap;}
+    .order-btns{display:flex;gap:4px;flex-shrink:0;}
+    .order-btns button{width:auto;padding:4px 8px;font-size:12px;background:#26262f;border-color:#3b3b49;}
+    .order-btns button:disabled{opacity:.35;}
+    .rank-num{display:inline-block;min-width:32px;color:#fb923c;font-weight:700;}
+    .expand-wrap{margin-top:10px;}
+    .expand-btn{background:#26262f;border-color:#3b3b49;font-weight:700;font-size:13px;}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav class="nav">
+      <a href="index.html">日報</a>
+      <a href="calendar.html">カレンダー</a>
+      <a class="active" href="analysis.html">分析</a>
+      <a href="map.html">マップ</a>
+    </nav>
+
+    <div class="card">
+      <div class="card-head">
+        <b>期間指定</b>
+        <select id="yearSel" style="width:auto;min-width:110px;"></select>
+      </div>
+      <div class="filter-grid">
+        <div>
+          <label for="fromDate">開始日</label>
+          <input type="date" id="fromDate" />
+        </div>
+        <div>
+          <label for="toDate">終了日</label>
+          <input type="date" id="toDate" />
+        </div>
+      </div>
+      <div class="preset-row">
+        <button type="button" id="presetMonth">今月</button>
+        <button type="button" id="presetYear">今年</button>
+        <button type="button" id="presetAll">全期間</button>
+      </div>
+      <div class="kpi">
+        <div><span>期間売上</span><b id="sumTotal">0円</b></div>
+        <div><span>回数</span><b id="cntTotal">0回</b></div>
+        <div><span>平均単価</span><b id="avgTotal">0円</b></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <b>乗車区分別</b>
+        <span class="sub" style="margin:0;">回数／売上 ｜ 平均単価</span>
+      </div>
+      <div id="typeStats"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <b>乗車場所別 平均単価ランキング</b>
+        <span class="sub" style="margin:0;">回数／売上 ｜ 平均単価</span>
+      </div>
+      <div id="pickupAvgRank"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <b>単価ランキング</b>
+        <span class="sub" style="margin:0;" id="fareRankSub">上位10位</span>
+      </div>
+      <div id="fareRank"></div>
+      <div class="expand-wrap" id="fareExpandWrap" style="display:none;">
+        <button type="button" class="expand-btn" id="toggleFareRank"></button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const KEY = 'taxi_sales_app_v2';
+    const TYPE_KEY = 'taxi_trip_types_v1';
+    const DEFAULT_TYPES = ['流し', '駅出し', '付け待ち', '無線', 'Uber一般', 'Uber予約', 'Sライド', '予約'];
+
+    const now = new Date();
+    const curYear = now.getFullYear();
+    const pad = (n) => String(n).padStart(2, '0');
+    const todayStr = `${curYear}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+
+    const yearSel = document.getElementById('yearSel');
+    const fromEl = document.getElementById('fromDate');
+    const toEl = document.getElementById('toDate');
+    let showTop100 = false;
+
+    const loadTrips = () => {
+      try {
+        const d = JSON.parse(localStorage.getItem(KEY) || '{}');
+        return Array.isArray(d.trips) ? d.trips : [];
+      } catch { return []; }
+    };
+
+    const loadTypes = () => {
+      try {
+        const arr = JSON.parse(localStorage.getItem(TYPE_KEY) || 'null');
+        if (Array.isArray(arr) && arr.length > 0) return arr;
+      } catch {}
+      return [...DEFAULT_TYPES];
+    };
+    const saveTypes = (arr) => localStorage.setItem(TYPE_KEY, JSON.stringify(arr));
+
+    const fmt = (n) => Number(n || 0).toLocaleString('ja-JP') + '円';
+    const getVias = (t) => [0,1,2].map(i => String((Array.isArray(t.vias) ? t.vias : [t.via1, t.via2, t.via3])[i] || '').trim());
+
+    function initYearOptions(trips) {
+      let minY = curYear - 10;
+      let maxY = curYear + 5;
+      trips.forEach(t => {
+        const y = Number(String(t.date || '').slice(0, 4));
+        if (y && !Number.isNaN(y)) {
+          if (y - 10 < minY) minY = y - 10;
+          if (y + 5 > maxY) maxY = y + 5;
+        }
+      });
+      const years = [];
+      for (let y = maxY; y >= minY; y--) years.push(y);
+      yearSel.innerHTML = `<option value="">期間指定</option>` + years.map(y => `<option value="${y}">${y}年</option>`).join('');
+      fromEl.min = `${minY}-01-01`;
+      toEl.min = `${minY}-01-01`;
+    }
+
+    function setMonthPreset() {
+      const ym = todayStr.slice(0, 7);
+      const lastDay = new Date(curYear, now.getMonth() + 1, 0).getDate();
+      fromEl.value = `${ym}-01`;
+      toEl.value = `${ym}-${pad(lastDay)}`;
+      yearSel.value = '';
+      render();
+    }
+
+    function setYearPreset() {
+      fromEl.value = `${curYear}-01-01`;
+      toEl.value = `${curYear}-12-31`;
+      yearSel.value = String(curYear);
+      render();
+    }
+
+    function setAllPreset() {
+      fromEl.value = '';
+      toEl.value = '';
+      yearSel.value = '';
+      render();
+    }
+
+    function render() {
+      const allTrips = loadTrips();
+      const fromVal = fromEl.value;
+      const toVal = toEl.value;
+
+      const filtered = allTrips.filter(t => {
+        const d = String(t.date || '');
+        if (!d) return false;
+        if (fromVal && d < fromVal) return false;
+        if (toVal && d > toVal) return false;
+        return true;
+      });
+
+      const totalAmt = filtered.reduce((a, b) => a + Number(b.fare || 0), 0);
+      const totalCnt = filtered.length;
+      document.getElementById('sumTotal').textContent = fmt(totalAmt);
+      document.getElementById('cntTotal').textContent = `${totalCnt}回`;
+      document.getElementById('avgTotal').textContent = fmt(totalCnt ? Math.round(totalAmt / totalCnt) : 0);
+
+      // 乗車区分別
+      const types = loadTypes();
+      const statsMap = {};
+      filtered.forEach(t => {
+        const key = t.type || '未分類';
+        if (!statsMap[key]) statsMap[key] = { count: 0, sum: 0 };
+        statsMap[key].count += 1;
+        statsMap[key].sum += Number(t.fare || 0);
+      });
+
+      const extraTypes = Object.keys(statsMap).filter(k => !types.includes(k));
+      const orderedTypes = [...types, ...extraTypes];
+
+      const typeStatsEl = document.getElementById('typeStats');
+      typeStatsEl.innerHTML = orderedTypes.map((name, idx) => {
+        const st = statsMap[name] || { count: 0, sum: 0 };
+        const avg = st.count ? Math.round(st.sum / st.count) : 0;
+        const canReorder = idx < types.length;
+        return `
+          <div class="row">
+            <div class="row-main">
+              <b>${name}</b>
+              <div class="sub">${st.count}回 ／ ${fmt(st.sum)}</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="avg-val">${fmt(avg)}</span>
+              ${canReorder ? `
+                <div class="order-btns">
+                  <button type="button" data-up="${idx}" ${idx === 0 ? 'disabled' : ''}>↑</button>
+                  <button type="button" data-down="${idx}" ${idx === types.length - 1 ? 'disabled' : ''}>↓</button>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      typeStatsEl.querySelectorAll('button[data-up]').forEach(btn => {
+        btn.onclick = () => {
+          const i = Number(btn.dataset.up);
+          const cur = loadTypes();
+          if (i <= 0) return;
+          [cur[i - 1], cur[i]] = [cur[i], cur[i - 1]];
+          saveTypes(cur);
+          render();
+        };
+      });
+
+      typeStatsEl.querySelectorAll('button[data-down]').forEach(btn => {
+        btn.onclick = () => {
+          const i = Number(btn.dataset.down);
+          const cur = loadTypes();
+          if (i >= cur.length - 1) return;
+          [cur[i], cur[i + 1]] = [cur[i + 1], cur[i]];
+          saveTypes(cur);
+          render();
+        };
+      });
+
+      // 乗車場所別 平均単価ランキング
+      const pickupMap = {};
+      filtered.forEach(t => {
+        const loc = String(t.pickup || '').trim();
+        if (!loc) return;
+        if (!pickupMap[loc]) pickupMap[loc] = { count: 0, sum: 0 };
+        pickupMap[loc].count += 1;
+        pickupMap[loc].sum += Number(t.fare || 0);
+      });
+
+      const pickupRanked = Object.entries(pickupMap)
+        .map(([loc, st]) => ({ loc, count: st.count, sum: st.sum, avg: Math.round(st.sum / st.count) }))
+        .sort((a, b) => b.avg - a.avg || b.sum - a.sum);
+
+      const pickupEl = document.getElementById('pickupAvgRank');
+      pickupEl.innerHTML = pickupRanked.length ? pickupRanked.map((item, i) => `
+        <div class="row">
+          <div class="row-main">
+            <span class="rank-num">${i + 1}位</span>
+            <b>${item.loc}</b>
+            <div class="sub">${item.count}回 ／ ${fmt(item.sum)}</div>
+          </div>
+          <span class="avg-val">${fmt(item.avg)}</span>
+        </div>
+      `).join('') : '<div class="sub">乗車地データなし</div>';
+
+      // 単価ランキング（10位まで表示、ボタンで100位まで展開）
+      const sortedFares = [...filtered].sort((a, b) => Number(b.fare || 0) - Number(a.fare || 0));
+      const top100 = sortedFares.slice(0, 100);
+      const visibleFares = showTop100 ? top100 : top100.slice(0, 10);
+
+      document.getElementById('fareRankSub').textContent = showTop100
+        ? `上位${visibleFares.length}位`
+        : `上位${Math.min(10, visibleFares.length)}位`;
+
+      const rankEl = document.getElementById('fareRank');
+      rankEl.innerHTML = visibleFares.length ? visibleFares.map((t, i) => {
+        const route = [t.pickup, ...getVias(t), t.dropoff].filter(Boolean).join(' → ');
+        const meta = [t.date, t.time, t.type, route].filter(Boolean).join(' / ');
+        return `
+          <div class="row">
+            <div class="row-main">
+              <span class="rank-num">${i + 1}位</span>
+              <b>${fmt(t.fare)}</b>
+              <div class="sub">${meta}</div>
+            </div>
+          </div>
+        `;
+      }).join('') : '<div class="sub">対象データなし</div>';
+
+      const expandWrap = document.getElementById('fareExpandWrap');
+      const toggleBtn = document.getElementById('toggleFareRank');
+      if (top100.length > 10) {
+        expandWrap.style.display = 'block';
+        toggleBtn.textContent = showTop100
+          ? '10位までに戻す'
+          : `11〜${top100.length}位を表示`;
+        toggleBtn.onclick = () => {
+          showTop100 = !showTop100;
+          render();
+        };
+      } else {
+        expandWrap.style.display = 'none';
+      }
+    }
+
+    yearSel.onchange = () => {
+      const y = yearSel.value;
+      if (!y) return;
+      fromEl.value = `${y}-01-01`;
+      toEl.value = `${y}-12-31`;
+      render();
+    };
+    fromEl.onchange = () => { yearSel.value = ''; render(); };
+    toEl.onchange = () => { yearSel.value = ''; render(); };
+    document.getElementById('presetMonth').onclick = setMonthPreset;
+    document.getElementById('presetYear').onclick = setYearPreset;
+    document.getElementById('presetAll').onclick = setAllPreset;
+
+    const initialTrips = loadTrips();
+    initYearOptions(initialTrips);
+    setMonthPreset();
+  </script>
+</body>
+</html>
