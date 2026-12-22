@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>カレンダー</title>
+  <style>
+    body{margin:0;padding:12px;background:#0d0d0f;color:#f3f4f6;font-family:-apple-system,sans-serif;}
+    .wrap{max-width:640px;margin:0 auto;}
+    .nav{display:flex;gap:6px;margin-bottom:12px;overflow-x:auto;}
+    .nav a{color:#fff;background:#1f1f25;border:1px solid #2d2d36;padding:8px 12px;border-radius:10px;text-decoration:none;font-size:13px;white-space:nowrap;}
+    .nav a.active{background:#f97316;border-color:#f97316;font-weight:700;}
+    .card{background:#16161a;border:1px solid #2d2d36;border-radius:12px;padding:12px;margin-bottom:12px;overflow:hidden;}
+    .row-space{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;}
+    .grid7{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;}
+    .dow{text-align:center;font-size:11px;color:#9ca3af;padding:4px 0;}
+    .day-cell{min-height:66px;background:#1f1f25;border:1px solid #2d2d36;border-radius:8px;padding:5px;box-sizing:border-box;cursor:pointer;}
+    .day-cell.empty{background:transparent;border-color:transparent;cursor:default;}
+    .day-cell.selected{border-color:#f97316;box-shadow:0 0 0 1px #f97316 inset;}
+    .day-num{font-size:11px;color:#9ca3af;}
+    .day-sum{font-size:11px;font-weight:700;color:#fdba74;margin-top:4px;word-break:break-all;}
+    .day-cnt{font-size:10px;color:#9ca3af;margin-top:2px;}
+    input,button,textarea{width:100%;max-width:100%;min-width:0;padding:9px 10px;border-radius:10px;border:1px solid #2d2d36;background:#1f1f25;color:#fff;font-size:13px;box-sizing:border-box;}
+    button{width:auto;cursor:pointer;}
+    button.main{background:#f97316;border-color:#f97316;font-weight:700;}
+    button.sub{background:#26262f;border-color:#3b3b49;}
+    .status{font-size:12px;color:#9ca3af;margin-top:8px;line-height:1.5;}
+    .import-box{margin-top:10px;padding-top:10px;border-top:1px solid #2d2d36;display:none;}
+    textarea{min-height:110px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;margin-top:8px;}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav class="nav">
+      <a href="index.html">日報</a>
+      <a class="active" href="calendar.html">カレンダー</a>
+      <a href="analysis.html">分析</a>
+      <a href="map.html">マップ</a>
+    </nav>
+
+    <div class="card">
+      <div class="row-space" style="margin-bottom:8px;">
+        <button type="button" class="sub" id="prevMonthBtn">◀ 前月</button>
+        <b id="monthTitle" style="font-size:16px;">2026年12月</b>
+        <button type="button" class="sub" id="nextMonthBtn">翌月 ▶</button>
+      </div>
+      <div class="row-space" style="margin-bottom:10px;">
+        <span id="monthSummary">月合計: 0円（0日）</span>
+        <span id="monthAvg" style="color:#9ca3af;font-size:12px;">稼働平均: 0円</span>
+      </div>
+      <div class="grid7" id="dowRow"></div>
+      <div class="grid7" id="calGrid" style="margin-top:4px;"></div>
+    </div>
+
+    <div class="card">
+      <div class="row-space">
+        <b id="selectedTitle">選択日の明細</b>
+        <span id="selectedTotal" style="color:#fdba74;font-weight:700;">0円</span>
+      </div>
+      <div id="selectedList" class="status">日付をタップすると内訳が表示されます。</div>
+    </div>
+
+    <div class="card">
+      <div class="row-space">
+        <b>過去データJSON取り込み</b>
+        <div class="row-space" style="gap:6px;">
+          <button type="button" class="main" id="pickJsonBtn">ファイルから取込</button>
+          <button type="button" class="sub" id="togglePasteBtn">貼り付け欄</button>
+        </div>
+        <input type="file" id="jsonFileInput" accept="application/json,.json,.txt" style="display:none;" />
+      </div>
+      <div class="import-box" id="pasteBox">
+        <textarea id="jsonPasteArea" placeholder='[{"id":"hist-2026-10-01","date":"2026-10-01","fare":34180,...}]'></textarea>
+        <div class="row-space" style="margin-top:8px;">
+          <button type="button" class="main" id="runPasteImportBtn">このJSONを取り込む</button>
+          <button type="button" class="sub" id="clearPasteBtn">クリア</button>
+        </div>
+      </div>
+      <div class="status" id="importStatus">乗降地なしの過去売上JSONを重複なしで合算できます。</div>
+    </div>
+  </div>
+
+  <script>
+    const TRIP_KEY = 'taxi_sales_app_v2';
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+
+    let curYear = now.getFullYear();
+    let curMonth = now.getMonth() + 1;
+    let selectedDate = todayStr;
+
+    const normDate = (raw) => String(raw || '').trim().replace(/\//g, '-');
+    const fmt = (n) => Number(n || 0).toLocaleString('ja-JP') + '円';
+
+    const loadData = () => {
+      try {
+        const d = JSON.parse(localStorage.getItem(TRIP_KEY) || '{}');
+        if (!d || typeof d !== 'object') return { trips: [] };
+        if (!Array.isArray(d.trips)) d.trips = [];
+        return d;
+      } catch { return { trips: [] }; }
+    };
+    const saveData = (d) => localStorage.setItem(TRIP_KEY, JSON.stringify(d));
+
+    function importJsonText(rawText) {
+      const parsed = JSON.parse(rawText);
+      const list = Array.isArray(parsed)
+        ? parsed
+        : (Array.isArray(parsed && parsed.trips) ? parsed.trips : null);
+      if (!list) throw new Error('配列形式のJSONではありません');
+
+      const data = loadData();
+      const existingIds = new Set(data.trips.map(t => String(t.id)));
+      let added = 0;
+      let skipped = 0;
+
+      list.forEach((item, idx) => {
+        if (!item || typeof item !== 'object') return;
+        const date = normDate(item.date);
+        const fare = Number(item.fare || 0);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+
+        const id = item.id ?? `hist-${date}-${idx}-${fare}`;
+        if (existingIds.has(String(id))) {
+          skipped += 1;
+          return;
+        }
+        existingIds.add(String(id));
+        data.trips.push({
+          id,
+          date,
+          time: item.time || '',
+          type: item.type || '過去取込',
+          pickup: item.pickup || '',
+          dropoff: item.dropoff || '',
+          wp1: item.wp1 || '',
+          wp2: item.wp2 || '',
+          wp3: item.wp3 || '',
+          fare,
+          memo: item.memo || 'カレンダー取込'
+        });
+        added += 1;
+      });
+
+      saveData(data);
+      document.getElementById('importStatus').textContent =
+        `取り込み完了：追加 ${added}件 / 重複スキップ ${skipped}件`;
+      render();
+    }
+
+    function render() {
+      const ym = `${curYear}-${pad(curMonth)}`;
+      const trips = loadData().trips;
+      const monthTrips = trips.filter(t => normDate(t.date).startsWith(ym));
+
+      const byDay = {};
+      monthTrips.forEach(t => {
+        const d = normDate(t.date);
+        if (!byDay[d]) byDay[d] = { sum: 0, count: 0, items: [] };
+        byDay[d].sum += Number(t.fare || 0);
+        byDay[d].count += 1;
+        byDay[d].items.push(t);
+      });
+
+      const totalSum = monthTrips.reduce((s, t) => s + Number(t.fare || 0), 0);
+      const workDays = Object.values(byDay).filter(x => x.sum > 0).length;
+      const avg = workDays ? Math.round(totalSum / workDays) : 0;
+
+      document.getElementById('monthTitle').textContent = `${curYear}年${curMonth}月`;
+      document.getElementById('monthSummary').textContent = `月合計: ${fmt(totalSum)}（${workDays}日）`;
+      document.getElementById('monthAvg').textContent = `稼働平均: ${fmt(avg)}`;
+
+      const dows = ['日', '月', '火', '水', '木', '金', '土'];
+      document.getElementById('dowRow').innerHTML = dows.map(d => `<div class="dow">${d}</div>`).join('');
+
+      const firstDow = new Date(curYear, curMonth - 1, 1).getDay();
+      const daysInMonth = new Date(curYear, curMonth, 0).getDate();
+      const cells = [];
+
+      for (let i = 0; i < firstDow; i++) {
+        cells.push('<div class="day-cell empty"></div>');
+      }
+      for (let day = 1; day <= daysInMonth; day++) {
+        const dateStr = `${ym}-${pad(day)}`;
+        const info = byDay[dateStr];
+        const selClass = dateStr === selectedDate ? ' selected' : '';
+        cells.push(`
+          <div class="day-cell${selClass}" data-date="${dateStr}">
+            <div class="day-num">${day}</div>
+            ${info ? `<div class="day-sum">${Number(info.sum).toLocaleString('ja-JP')}</div><div class="day-cnt">${info.count}件</div>` : ''}
+          </div>
+        `);
+      }
+
+      const calGrid = document.getElementById('calGrid');
+      calGrid.innerHTML = cells.join('');
+      calGrid.querySelectorAll('.day-cell[data-date]').forEach(el => {
+        el.onclick = () => {
+          selectedDate = el.dataset.date;
+          render();
+        };
+      });
+
+      const dayTrips = trips.filter(t => normDate(t.date) === selectedDate);
+      const daySum = dayTrips.reduce((s, t) => s + Number(t.fare || 0), 0);
+      document.getElementById('selectedTitle').textContent = `${selectedDate.replace(/-/g, '/')} の明細`;
+      document.getElementById('selectedTotal').textContent = fmt(daySum);
+      document.getElementById('selectedList').innerHTML = dayTrips.length
+        ? dayTrips.map(t => `<div style="padding:4px 0;border-bottom:1px solid #2d2d36;">${t.time || '--:--'} ${t.type || ''} ／ <b>${fmt(t.fare)}</b>${t.memo ? `（${t.memo}）` : ''}</div>`).join('')
+        : 'この日の記録はありません。';
+    }
+
+    document.getElementById('prevMonthBtn').onclick = () => {
+      curMonth -= 1;
+      if (curMonth < 1) { curMonth = 12; curYear -= 1; }
+      render();
+    };
+    document.getElementById('nextMonthBtn').onclick = () => {
+      curMonth += 1;
+      if (curMonth > 12) { curMonth = 1; curYear += 1; }
+      render();
+    };
+
+    const fileInput = document.getElementById('jsonFileInput');
+    document.getElementById('pickJsonBtn').onclick = () => fileInput.click();
+    fileInput.onchange = () => {
+      const f = fileInput.files && fileInput.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => {
+        try { importJsonText(String(r.result || '')); }
+        catch (e) { document.getElementById('importStatus').textContent = '取込失敗: ' + e.message; }
+      };
+      r.readAsText(f);
+      fileInput.value = '';
+    };
+
+    const pasteBox = document.getElementById('pasteBox');
+    document.getElementById('togglePasteBtn').onclick = () => {
+      pasteBox.style.display = pasteBox.style.display === 'block' ? 'none' : 'block';
+    };
+    document.getElementById('clearPasteBtn').onclick = () => {
+      document.getElementById('jsonPasteArea').value = '';
+    };
+    document.getElementById('runPasteImportBtn').onclick = () => {
+      const txt = document.getElementById('jsonPasteArea').value.trim();
+      if (!txt) return;
+      try { importJsonText(txt); }
+      catch (e) { document.getElementById('importStatus').textContent = '取込失敗: ' + e.message; }
+    };
+
+    render();
+  </script>
+</body>
+</html>
