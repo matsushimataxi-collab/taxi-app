@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>カレンダー</title>
+  <style>
+    body{margin:0;padding:12px;background:#0d0d0f;color:#f3f4f6;font-family:-apple-system,sans-serif;}
+    .wrap{max-width:640px;margin:0 auto;}
+    .nav{display:flex;gap:6px;margin-bottom:12px;overflow-x:auto;}
+    .nav a{color:#fff;background:#1f1f25;border:1px solid #2d2d36;padding:8px 12px;border-radius:10px;text-decoration:none;font-size:13px;white-space:nowrap;}
+    .nav a.active{background:#f97316;border-color:#f97316;font-weight:700;}
+    .card{background:#16161a;border:1px solid #2d2d36;border-radius:12px;padding:12px;margin-bottom:12px;}
+    .top-bar{display:flex;gap:6px;align-items:center;justify-content:space-between;flex-wrap:wrap;}
+    .ym-nav{display:flex;gap:6px;align-items:center;flex:1;min-width:0;}
+    select,input,button{padding:9px 10px;border-radius:10px;border:1px solid #2d2d36;background:#1f1f25;color:#fff;font-size:14px;box-sizing:border-box;}
+    .ym-nav select{flex:1;min-width:0;}
+    .ym-nav button{white-space:nowrap;padding:9px 12px;}
+    .mode-switch{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px;}
+    .mode-btn{width:100%;font-weight:700;cursor:pointer;}
+    .mode-btn.active{background:#f97316;border-color:#f97316;}
+    .goal-row{display:flex;gap:8px;align-items:center;margin-top:10px;}
+    .goal-row label{font-size:12px;color:#9ca3af;white-space:nowrap;}
+    .goal-row input{flex:1;min-width:0;}
+    .goal-row button{background:#f97316;border-color:#f97316;font-weight:700;white-space:nowrap;cursor:pointer;}
+    .kpi-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;}
+    .kpi-box{background:#1f1f25;border:1px solid #2d2d36;border-radius:10px;padding:10px;}
+    .kpi-box .title{font-size:11px;color:#9ca3af;}
+    .kpi-box .amt{font-size:17px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums;}
+    .kpi-box .rate{font-size:13px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums;}
+    .kpi-box .diff{font-size:11px;color:#9ca3af;margin-top:2px;font-variant-numeric:tabular-nums;}
+    .avg-kpi{margin-top:8px;background:#1a1a20;border:1px solid #2d2d36;border-radius:8px;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;}
+    .avg-kpi span{font-size:12px;color:#9ca3af;}
+    .avg-kpi b{font-size:14px;color:#fb923c;font-variant-numeric:tabular-nums;}
+    .sub{font-size:12px;color:#9ca3af;margin-top:8px;line-height:1.5;}
+    .cal-head,.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;}
+    .cal-head div{text-align:center;font-size:11px;color:#9ca3af;padding:4px 0;}
+    .day{min-height:58px;background:#1f1f25;border:1px solid #2d2d36;border-radius:8px;padding:4px;font-size:11px;box-sizing:border-box;text-decoration:none;color:inherit;display:flex;flex-direction:column;justify-content:space-between;}
+    .day.empty{background:transparent;border-color:transparent;}
+    .day.has-sales{border-color:#4b3525;}
+    .day .num{color:#d1d5db;font-weight:700;}
+    .day .amt{color:#fb923c;font-size:10px;word-break:break-all;font-variant-numeric:tabular-nums;}
+    .ok{color:#4ade80;}
+    .warn{color:#fb923c;}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav class="nav">
+      <a href="index.html">日報</a>
+      <a class="active" href="calendar.html">カレンダー</a>
+      <a href="analysis.html">分析1</a>
+      <a href="analysis2.html">分析2</a>
+    </nav>
+
+    <div class="card">
+      <div class="top-bar">
+        <div class="ym-nav">
+          <button type="button" id="prevM">◀</button>
+          <select id="ym" aria-label="年月"></select>
+          <button type="button" id="nextM">▶</button>
+        </div>
+      </div>
+
+      <div class="mode-switch">
+        <button type="button" class="mode-btn" id="modeAnnualBtn">年間目標基準</button>
+        <button type="button" class="mode-btn" id="modeMonthlyBtn">月間目標基準</button>
+      </div>
+
+      <div class="goal-row">
+        <label for="goalInput" id="goalLabel">年間目標</label>
+        <input type="number" id="goalInput" inputmode="numeric" step="10000" placeholder="目標額を入力" />
+        <button type="button" id="saveGoalBtn">保存</button>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-box">
+          <div class="title" id="yearTitle">年間売上</div>
+          <div class="amt" id="yearSum">0円</div>
+          <div class="rate" id="yearRate">達成率 -</div>
+          <div class="diff" id="yearDiff">目標: 未設定</div>
+        </div>
+        <div class="kpi-box">
+          <div class="title" id="monthTitle">月間売上</div>
+          <div class="amt" id="monthSum">0円</div>
+          <div class="rate" id="monthRate">達成率 -</div>
+          <div class="diff" id="monthDiff">目標: 未設定</div>
+        </div>
+      </div>
+
+      <div class="avg-kpi">
+        <span id="yearAvgLabel">年間 1乗務平均</span>
+        <b id="yearAvg">0円</b>
+      </div>
+
+      <div class="sub" id="goalNote"></div>
+    </div>
+
+    <div class="card">
+      <div class="cal-head">
+        <div>日</div><div>月</div><div>火</div><div>水</div><div>木</div><div>金</div><div>土</div>
+      </div>
+      <div class="cal-grid" id="calGrid"></div>
+    </div>
+  </div>
+
+  <script>
+    const KEY = 'taxi_sales_app_v2';
+    const GOAL_KEY = 'taxi_annual_goals_v1';
+    const WORK_DAYS_KEY = 'taxi_work_days_v1';
+    const DEFAULT_WORK_DAYS = 22;
+
+    const now = new Date();
+    let curY = now.getFullYear();
+    let curM = now.getMonth() + 1;
+
+    const ymSel = document.getElementById('ym');
+    const goalInput = document.getElementById('goalInput');
+    const modeAnnualBtn = document.getElementById('modeAnnualBtn');
+    const modeMonthlyBtn = document.getElementById('modeMonthlyBtn');
+
+    const loadTrips = () => {
+      try {
+        const d = JSON.parse(localStorage.getItem(KEY) || '{}');
+        return Array.isArray(d.trips) ? d.trips : [];
+      } catch { return []; }
+    };
+
+    const loadGoalConfig = () => {
+      try {
+        const raw = JSON.parse(localStorage.getItem(GOAL_KEY) || '{}');
+        if (!raw || typeof raw !== 'object') return { mode: 'annual', years: {}, months: {} };
+        if (raw.years || raw.months) {
+          return {
+            mode: raw.mode === 'monthly' ? 'monthly' : 'annual',
+            years: (raw.years && typeof raw.years === 'object') ? raw.years : {},
+            months: (raw.months && typeof raw.months === 'object') ? raw.months : {}
+          };
+        }
+        return { mode: 'annual', years: raw, months: {} };
+      } catch {
+        return { mode: 'annual', years: {}, months: {} };
+      }
+    };
+
+    const saveGoalConfig = (cfg) => localStorage.setItem(GOAL_KEY, JSON.stringify(cfg));
+
+    const loadWorkDaysMap = () => {
+      try {
+        const m = JSON.parse(localStorage.getItem(WORK_DAYS_KEY) || '{}');
+        return (m && typeof m === 'object') ? m : {};
+      } catch { return {}; }
+    };
+
+    const countActiveDays = (trips) => {
+      const byDay = new Map();
+      for (const t of trips) {
+        const d = String(t.date || '');
+        if (!d) continue;
+        byDay.set(d, (byDay.get(d) || 0) + Number(t.fare || 0));
+      }
+      let cnt = 0;
+      for (const sum of byDay.values()) if (sum > 0) cnt++;
+      return cnt;
+    };
+
+    const fmt = (n) => Number(n || 0).toLocaleString('ja-JP') + '円';
+
+    function ensureYmOption(y, m) {
+      const key = `${y}-${String(m).padStart(2,'0')}`;
+      if ([...ymSel.options].some(o => o.value === key)) return key;
+      const opt = document.createElement('option');
+      opt.value = key;
+      opt.textContent = `${y}年${m}月`;
+      const opts = [...ymSel.options, opt].sort((a, b) => b.value.localeCompare(a.value));
+      ymSel.innerHTML = '';
+      opts.forEach(o => ymSel.appendChild(o));
+      return key;
+    }
+
+    function buildYmOptions(trips) {
+      const baseY = now.getFullYear();
+      const set = new Set();
+      for (let y = baseY + 73; y >= baseY - 10; y--) {
+        for (let m = 12; m >= 1; m--) {
+          set.add(`${y}-${String(m).padStart(2,'0')}`);
+        }
+      }
+      trips.forEach(t => {
+        if (typeof t.date === 'string' && /^\d{4}-\d{2}/.test(t.date)) {
+          set.add(t.date.slice(0, 7));
+        }
+      });
+      const list = [...set].sort().reverse();
+      ymSel.innerHTML = list.map(ym => {
+        const [y, m] = ym.split('-');
+        return `<option value="${ym}">${y}年${Number(m)}月</option>`;
+      }).join('');
+      const curKey = `${curY}-${String(curM).padStart(2,'0')}`;
+      if (!list.includes(curKey)) ensureYmOption(curY, curM);
+      ymSel.value = curKey;
+    }
+
+    function getLinkedTargets(cfg, year, month, yearTrips) {
+      const ymKey = `${year}-${String(month).padStart(2,'0')}`;
+      const rawY = cfg.years[String(year)];
+      const savedAnnual = (rawY !== undefined && rawY !== null && rawY !== '') ? Math.max(0, Number(rawY) || 0) : 0;
+
+      const monthVals = [];
+      for (let m = 1; m <= 12; m++) {
+        const k = `${year}-${String(m).padStart(2,'0')}`;
+        const raw = cfg.months[k];
+        if (raw !== undefined && raw !== null && raw !== '') {
+          monthVals.push(Math.max(0, Number(raw) || 0));
+        }
+      }
+      const rawM = cfg.months[ymKey];
+      const savedMonth = (rawM !== undefined && rawM !== null && rawM !== '') ? Math.max(0, Number(rawM) || 0) : 0;
+
+      if (cfg.mode === 'monthly') {
+        const avgM = monthVals.length ? Math.round(monthVals.reduce((a, b) => a + b, 0) / monthVals.length) : 0;
+        const sumKnown = monthVals.reduce((a, b) => a + b, 0);
+        const annualTarget = monthVals.length ? (sumKnown + avgM * (12 - monthVals.length)) : savedAnnual;
+        const monthlyTarget = savedMonth > 0 ? savedMonth : (savedAnnual > 0 ? Math.round(savedAnnual / 12) : 0);
+        return {
+          annualTarget,
+          monthlyTarget,
+          sourceText: monthVals.length
+            ? `月間目標基準（${monthVals.length}ヶ月入力 / 年間換算 ${fmt(annualTarget)}）`
+            : '月間目標基準（未入力）'
+        };
+      } else {
+        const cumBefore = yearTrips
+          .filter(t => String(t.date || '').slice(0, 7) < ymKey)
+          .reduce((a, b) => a + Number(b.fare || 0), 0);
+        const remYearBefore = Math.max(0, savedAnnual - cumBefore);
+        const remMonths = 13 - month;
+        const monthlyTarget = savedAnnual > 0 ? Math.round(remYearBefore / remMonths) : savedMonth;
+        return {
+          annualTarget: savedAnnual,
+          monthlyTarget,
+          sourceText: savedAnnual > 0
+            ? `年間目標基準（残${remMonths}ヶ月割 / 今月目安 ${fmt(monthlyTarget)}）`
+            : '年間目標基準（未設定）'
+        };
+      }
+    }
+
+    function render() {
+      const trips = loadTrips();
+      const cfg = loadGoalConfig();
+      const isMonthlyMode = cfg.mode === 'monthly';
+      const ymKey = `${curY}-${String(curM).padStart(2,'0')}`;
+
+      modeAnnualBtn.classList.toggle('active', !isMonthlyMode);
+      modeMonthlyBtn.classList.toggle('active', isMonthlyMode);
+
+      const yearTrips = trips.filter(t => String(t.date || '').startsWith(`${curY}-`));
+      const yearSum = yearTrips.reduce((a, b) => a + Number(b.fare || 0), 0);
+      const yearDays = countActiveDays(yearTrips);
+
+      const monthTrips = trips.filter(t => String(t.date || '').startsWith(`${ymKey}-`));
+      const monthSum = monthTrips.reduce((a, b) => a + Number(b.fare || 0), 0);
+
+      const byDay = {};
+      monthTrips.forEach(t => {
+        const day = Number(String(t.date).slice(8, 10));
+        if (day) byDay[day] = (byDay[day] || 0) + Number(t.fare || 0);
+      });
+
+      const targets = getLinkedTargets(cfg, curY, curM, yearTrips);
+
+      if (isMonthlyMode) {
+        document.getElementById('goalLabel').textContent = `${curM}月目標`;
+        goalInput.placeholder = '例: 1000000';
+        goalInput.value = cfg.months[ymKey] ? String(cfg.months[ymKey]) : '';
+      } else {
+        document.getElementById('goalLabel').textContent = `${curY}年目標`;
+        goalInput.placeholder = '例: 12000000';
+        goalInput.value = cfg.years[String(curY)] ? String(cfg.years[String(curY)]) : '';
+      }
+
+      document.getElementById('yearTitle').textContent = `${curY}年 年間売上`;
+      document.getElementById('yearSum').textContent = fmt(yearSum);
+
+      const yearRateEl = document.getElementById('yearRate');
+      const yearDiffEl = document.getElementById('yearDiff');
+      if (targets.annualTarget > 0) {
+        const rate = ((yearSum / targets.annualTarget) * 100).toFixed(1);
+        const diff = yearSum - targets.annualTarget;
+        yearRateEl.className = `rate ${diff >= 0 ? 'ok' : 'warn'}`;
+        yearRateEl.textContent = `達成率 ${rate}%`;
+        yearDiffEl.textContent = diff >= 0
+          ? `目標 ${fmt(targets.annualTarget)} / +${fmt(diff)}`
+          : `目標 ${fmt(targets.annualTarget)} / 残 ${fmt(Math.abs(diff))}`;
+      } else {
+        yearRateEl.className = 'rate';
+        yearRateEl.textContent = '達成率 -';
+        yearDiffEl.textContent = '目標: 未設定';
+      }
+
+      document.getElementById('monthTitle').textContent = `${curM}月 月間売上`;
+      document.getElementById('monthSum').textContent = fmt(monthSum);
+
+      const monthRateEl = document.getElementById('monthRate');
+      const monthDiffEl = document.getElementById('monthDiff');
+      if (targets.monthlyTarget > 0) {
+        const rate = ((monthSum / targets.monthlyTarget) * 100).toFixed(1);
+        const diff = monthSum - targets.monthlyTarget;
+        monthRateEl.className = `rate ${diff >= 0 ? 'ok' : 'warn'}`;
+        monthRateEl.textContent = `達成率 ${rate}%`;
+        monthDiffEl.textContent = diff >= 0
+          ? `目標 ${fmt(targets.monthlyTarget)} / +${fmt(diff)}`
+          : `目標 ${fmt(targets.monthlyTarget)} / 残 ${fmt(Math.abs(diff))}`;
+      } else {
+        monthRateEl.className = 'rate';
+        monthRateEl.textContent = '達成率 -';
+        monthDiffEl.textContent = '目標: 未設定';
+      }
+
+      document.getElementById('yearAvgLabel').textContent = `年間 1乗務平均（${yearDays}乗務）`;
+      document.getElementById('yearAvg').textContent = fmt(yearDays ? Math.round(yearSum / yearDays) : 0);
+
+      const workMap = loadWorkDaysMap();
+      const savedDays = Number(workMap[ymKey]);
+      const workDays = (savedDays >= 8 && savedDays <= 31) ? savedDays : DEFAULT_WORK_DAYS;
+      const dayBase = targets.monthlyTarget > 0 ? Math.round(targets.monthlyTarget / workDays) : 0;
+      document.getElementById('goalNote').textContent =
+        `${targets.sourceText}${dayBase > 0 ? ` / 稼働${workDays}日割 1日基準 ${fmt(dayBase)}` : ''}`;
+
+      const grid = document.getElementById('calGrid');
+      const firstDow = new Date(curY, curM - 1, 1).getDay();
+      const lastDate = new Date(curY, curM, 0).getDate();
+      const cells = [];
+
+      for (let i = 0; i < firstDow; i++) cells.push('<div class="day empty"></div>');
+      for (let d = 1; d <= lastDate; d++) {
+        const amt = byDay[d] || 0;
+        const dateStr = `${curY}-${String(curM).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+        cells.push(
+          `<a class="day${amt ? ' has-sales' : ''}" href="index.html?date=${dateStr}">` +
+          `<div class="num">${d}</div>` +
+          `${amt ? `<div class="amt">${fmt(amt)}</div>` : ''}` +
+          `</a>`
+        );
+      }
+      grid.innerHTML = cells.join('');
+    }
+
+    modeAnnualBtn.onclick = () => {
+      const cfg = loadGoalConfig();
+      cfg.mode = 'annual';
+      saveGoalConfig(cfg);
+      render();
+    };
+
+    modeMonthlyBtn.onclick = () => {
+      const cfg = loadGoalConfig();
+      cfg.mode = 'monthly';
+      saveGoalConfig(cfg);
+      render();
+    };
+
+    document.getElementById('saveGoalBtn').onclick = () => {
+      const cfg = loadGoalConfig();
+      const ymKey = `${curY}-${String(curM).padStart(2,'0')}`;
+      const val = Number(goalInput.value);
+
+      if (cfg.mode === 'monthly') {
+        if (!goalInput.value.trim() || Number.isNaN(val) || val < 0) {
+          delete cfg.months[ymKey];
+        } else {
+          cfg.months[ymKey] = Math.round(val);
+        }
+      } else {
+        if (!goalInput.value.trim() || Number.isNaN(val) || val < 0) {
+          delete cfg.years[String(curY)];
+        } else {
+          cfg.years[String(curY)] = Math.round(val);
+        }
+      }
+      saveGoalConfig(cfg);
+      render();
+    };
+
+    document.getElementById('prevM').onclick = () => {
+      curM -= 1;
+      if (curM < 1) { curM = 12; curY -= 1; }
+      ymSel.value = ensureYmOption(curY, curM);
+      render();
+    };
+
+    document.getElementById('nextM').onclick = () => {
+      curM += 1;
+      if (curM > 12) { curM = 1; curY += 1; }
+      ymSel.value = ensureYmOption(curY, curM);
+      render();
+    };
+
+    ymSel.onchange = () => {
+      const [y, m] = ymSel.value.split('-');
+      curY = Number(y); curM = Number(m);
+      render();
+    };
+
+    const initialTrips = loadTrips();
+    buildYmOptions(initialTrips);
+    render();
+  </script>
+</body>
+</html>
