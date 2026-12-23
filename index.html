@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>タクシー日報・売上管理</title>
+<style>
+  :root {
+    --bg: #121212;
+    --card: #1e1e1e;
+    --border: #333;
+    --text: #f5f5f5;
+    --muted: #9a9a9a;
+    --accent: #f5a623;
+    --accent-bg: #2a241a;
+    --ok: #2ecc71;
+    --danger: #e74c3c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic ProN", sans-serif;
+    padding: 12px 12px 56px;
+  }
+  .wrap { max-width: 520px; margin: 0 auto; }
+
+  /* トップ画 */
+  .top-banner {
+    width: 100%;
+    border-radius: 12px;
+    display: block;
+    margin-bottom: 10px;
+    object-fit: cover;
+    aspect-ratio: 16 / 9;
+    background: #222;
+    border: 1px solid var(--border);
+  }
+
+  /* 個人／法人 切り替えボタン（個人＝アルファード、法人＝JPN） */
+  .mode-switch {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .mode-btn {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 10px;
+    background: var(--card);
+    border: 2px solid var(--border);
+    border-radius: 12px;
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: bold;
+    cursor: pointer;
+    opacity: 0.55;
+    transition: all 0.2s ease;
+  }
+  .mode-btn img {
+    width: 72px;
+    height: 72px;
+    border-radius: 10px;
+    object-fit: cover;
+    background: #111;
+  }
+  .mode-btn .badge {
+    font-size: 11px;
+    color: var(--muted);
+    font-weight: normal;
+  }
+  .mode-btn.active {
+    opacity: 1;
+    color: #fff;
+    border-color: var(--accent);
+    background: var(--accent-bg);
+    box-shadow: 0 0 12px rgba(245, 166, 35, 0.35);
+  }
+  .mode-btn.active .badge { color: #ffd27d; }
+
+  /* タブ */
+  .tabs {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+  .tab {
+    flex: 1;
+    padding: 10px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: bold;
+    cursor: pointer;
+  }
+  .tab.active {
+    background: var(--accent);
+    color: #111;
+    border-color: var(--accent);
+  }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .date-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .date-bar input[type="date"] {
+    flex: 1;
+    background: #111;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 16px;
+    font-weight: bold;
+  }
+  .btn {
+    border: none;
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 14px;
+    font-weight: bold;
+    cursor: pointer;
+  }
+  .btn-done {
+    background: var(--ok);
+    color: #111;
+    white-space: nowrap;
+  }
+  .btn-add {
+    width: 100%;
+    background: var(--accent);
+    color: #111;
+    margin-top: 10px;
+    font-size: 15px;
+    padding: 12px;
+  }
+  .btn-del {
+    background: transparent;
+    color: var(--danger);
+    border: 1px solid var(--danger);
+    padding: 4px 8px;
+    font-size: 12px;
+    border-radius: 6px;
+  }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  .kpi {
+    background: #151515;
+    border: 1px solid #2c2c2c;
+    border-radius: 10px;
+    padding: 10px;
+  }
+  .kpi .label { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .kpi .val { font-size: 18px; font-weight: bold; }
+  .kpi .sub { font-size: 11px; color: var(--accent); margin-top: 2px; }
+
+  label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
+  input[type="text"], input[type="number"], input[type="month"], select {
+    width: 100%;
+    background: #111;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 9px 10px;
+    font-size: 15px;
+  }
+  .unit-input {
+    display: flex;
+    align-items: center;
+    background: #111;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding-right: 10px;
+  }
+  .unit-input input {
+    border: none;
+    background: transparent;
+    flex: 1;
+  }
+  .unit-input span {
+    color: var(--accent);
+    font-weight: bold;
+    font-size: 15px;
+  }
+
+  .ride-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 0;
+    border-bottom: 1px solid #2c2c2c;
+    font-size: 14px;
+  }
+  .ride-item:last-child { border-bottom: none; }
+  .ride-meta { color: var(--muted); font-size: 12px; }
+  .hidden { display: none !important; }
+  .note { font-size: 11px; color: var(--muted); margin-top: 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <!-- トップ画 -->
+  <img src="top_banner.jpg" alt="個人・法人タクシー日報" class="top-banner" onerror="this.style.display='none'" />
+
+  <!-- 個人／法人 切り替えボタン（個人＝アルファード、法人＝JPN） -->
+  <div class="mode-switch" role="group" aria-label="モード切替">
+    <button type="button" class="mode-btn active" id="btnKojin" onclick="setMode('kojin')">
+      <img src="btn_kojin.jpg" alt="個人（アルファード）" onerror="this.style.display='none'" />
+      <span>個人モード</span>
+      <span class="badge">アルファード</span>
+    </button>
+    <button type="button" class="mode-btn" id="btnHojin" onclick="setMode('hojin')">
+      <img src="btn_hojin.jpg" alt="法人（JPNタクシー）" onerror="this.style.display='none'" />
+      <span>法人モード</span>
+      <span class="badge">JPNタクシー</span>
+    </button>
+  </div>
+
+  <!-- タブ -->
+  <div class="tabs">
+    <button type="button" class="tab active" id="tabDaily" onclick="showTab('daily')">日報</button>
+    <button type="button" class="tab" id="tabCalendar" onclick="showTab('calendar')">カレンダー</button>
+  </div>
+
+  <!-- 日報 -->
+  <div id="pageDaily">
+    <div class="card">
+      <div class="date-bar">
+        <input type="date" id="currentDate" onchange="onChangeDateManual()" />
+        <button type="button" class="btn btn-done" onclick="completeToday()">本日完了 ▶</button>
+      </div>
+      <div class="note">※時間切替なし。「本日完了」を押すまで日付は変わりません。</div>
+
+      <div class="kpi-grid" style="margin-top:10px;">
+        <div class="kpi">
+          <div class="label" id="todaySalesLabel">本日の売上</div>
+          <div class="val" id="todaySalesTaxIn">¥0</div>
+          <div class="sub hidden" id="todaySalesTaxEx">税抜 ¥0</div>
+        </div>
+        <div class="kpi">
+          <div class="label">乗車回数 / 単価</div>
+          <div class="val" id="todayCount">0回</div>
+          <div class="sub" id="todayAvg">平均 ¥0</div>
+        </div>
+      </div>
+
+      <div class="kpi-grid hidden" id="dailyHojinBox" style="margin-top:8px;">
+        <div class="kpi">
+          <div class="label">足切りまであと</div>
+          <div class="val" id="dailyToAshikiri">¥0</div>
+        </div>
+        <div class="kpi">
+          <div class="label">1日あたり必要売上</div>
+          <div class="val" id="dailyNeedPerDay">¥0</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:bold;margin-bottom:4px;">乗車を追加</div>
+      <label>区分</label>
+      <select id="rideType">
+        <option>流し</option>
+        <option>駅出し</option>
+        <option>付け待ち</option>
+        <option>無線</option>
+        <option>Uber一般</option>
+        <option>Uber予約</option>
+        <option>GO</option>
+        <option>Sライド</option>
+        <option>予約</option>
+      </select>
+      <label>金額（税込・円）</label>
+      <input type="number" id="rideFare" inputmode="numeric" placeholder="例: 3500" />
+      <label>メモ（乗車地 → 降車地など）</label>
+      <input type="text" id="rideMemo" placeholder="例: 横須賀中央 → 横浜駅" />
+      <button type="button" class="btn btn-add" onclick="addRide()">＋ 売上に追加</button>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:bold;margin-bottom:6px;">本日の明細</div>
+      <div id="rideList" class="note">まだデータがありません。</div>
+    </div>
+  </div>
+
+  <!-- カレンダー -->
+  <div id="pageCalendar" class="hidden">
+    <div class="card">
+      <div class="row" style="margin-bottom:10px;">
+        <div style="font-weight:bold;">対象年月</div>
+        <input type="month" id="calMonth" onchange="renderCalendar()" style="width:auto;padding:6px 10px;" />
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="label">今月の売上（税込）</div>
+          <div class="val" id="monthSalesTaxIn">¥0</div>
+          <div class="sub hidden" id="monthSalesTaxEx">税抜 ¥0</div>
+        </div>
+        <div class="kpi">
+          <div class="label">残り日数（今月）</div>
+          <div class="val" id="remainDays">0日</div>
+          <div class="sub">本日含む残日数</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card hidden" id="calHojinBox">
+      <div style="font-weight:bold;margin-bottom:6px;color:var(--accent);">法人モード設定（足切り・分率・給与連動）</div>
+
+      <label>足切り額（自由記入・円）</label>
+      <input type="number" id="ashikiriInput" inputmode="numeric" placeholder="例: 500000" oninput="saveHojinSettings()" />
+
+      <label>分率（自由記入・％は固定）</label>
+      <div class="unit-input">
+        <input type="number" id="rateInput" step="0.1" inputmode="decimal" placeholder="例: 60" oninput="saveHojinSettings()" />
+        <span>％</span>
+      </div>
+
+      <div class="kpi-grid" style="margin-top:12px;">
+        <div class="kpi">
+          <div class="label">足切りまであと</div>
+          <div class="val" id="calToAshikiri">¥0</div>
+        </div>
+        <div class="kpi">
+          <div class="label">1日必要売上（足切り）</div>
+          <div class="val" id="calNeedPerDay">¥0</div>
+        </div>
+      </div>
+
+      <div class="kpi" style="margin-top:8px;border-color:var(--accent);background:var(--accent-bg);">
+        <div class="label" style="color:#ffd27d;">今月の給与額（売上 × 分率で自動連動）</div>
+        <div class="val" id="calSalary" style="font-size:22px;color:#fff;">¥0</div>
+        <div class="sub" id="calSalaryNote">税抜売上 × 分率で計算</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:bold;margin-bottom:6px;">日別の売上</div>
+      <div id="calDayList" class="note">この月のデータはありません。</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const STORAGE_KEY = 'taxi_app_v3_data';
+let state = loadState();
+
+function todayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  return {
+    mode: 'kojin',
+    activeDate: todayStr(),
+    ashikiri: 500000,
+    rate: 60,
+    rides: {}
+  };
+}
+
+function saveState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function yen(n) {
+  return '¥' + Math.round(n || 0).toLocaleString('ja-JP');
+}
+
+function setMode(mode) {
+  state.mode = mode;
+  saveState();
+  const isHojin = mode === 'hojin';
+
+  document.getElementById('btnKojin').classList.toggle('active', !isHojin);
+  document.getElementById('btnHojin').classList.toggle('active', isHojin);
+
+  document.getElementById('todaySalesLabel').textContent = isHojin ? '本日の売上（税込）' : '本日の売上';
+  document.getElementById('todaySalesTaxEx').classList.toggle('hidden', !isHojin);
+  document.getElementById('monthSalesTaxEx').classList.toggle('hidden', !isHojin);
+  document.getElementById('dailyHojinBox').classList.toggle('hidden', !isHojin);
+  document.getElementById('calHojinBox').classList.toggle('hidden', !isHojin);
+
+  renderDaily();
+  renderCalendar();
+}
+
+function showTab(tab) {
+  const isDaily = tab === 'daily';
+  document.getElementById('tabDaily').classList.toggle('active', isDaily);
+  document.getElementById('tabCalendar').classList.toggle('active', !isDaily);
+  document.getElementById('pageDaily').classList.toggle('hidden', !isDaily);
+  document.getElementById('pageCalendar').classList.toggle('hidden', isDaily);
+  if (!isDaily) renderCalendar();
+}
+
+function onChangeDateManual() {
+  const val = document.getElementById('currentDate').value;
+  if (val) {
+    state.activeDate = val;
+    saveState();
+    renderDaily();
+  }
+}
+
+function completeToday() {
+  const [y, m, d] = state.activeDate.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() + 1);
+  const next = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  if (confirm(`${state.activeDate} を完了して、日付を ${next} に進めますか？`)) {
+    state.activeDate = next;
+    saveState();
+    renderDaily();
+    renderCalendar();
+  }
+}
+
+function addRide() {
+  const type = document.getElementById('rideType').value;
+  const fare = Number(document.getElementById('rideFare').value);
+  const memo = document.getElementById('rideMemo').value.trim();
+  if (!fare || fare <= 0) {
+    alert('金額を入力してください');
+    return;
+  }
+  if (!state.rides[state.activeDate]) state.rides[state.activeDate] = [];
+  state.rides[state.activeDate].push({ type, fare, memo });
+  saveState();
+  document.getElementById('rideFare').value = '';
+  document.getElementById('rideMemo').value = '';
+  renderDaily();
+  renderCalendar();
+}
+
+function deleteRide(index) {
+  const list = state.rides[state.activeDate] || [];
+  list.splice(index, 1);
+  saveState();
+  renderDaily();
+  renderCalendar();
+}
+
+function calcMonthStats(ym) {
+  let totalTaxIn = 0;
+  Object.keys(state.rides).forEach(date => {
+    if (date.startsWith(ym)) {
+      state.rides[date].forEach(r => totalTaxIn += Number(r.fare || 0));
+    }
+  });
+  const totalTaxEx = Math.floor(totalTaxIn / 1.1);
+  const [y, m] = ym.split('-').map(Number);
+  const lastDay = new Date(y, m, 0).getDate();
+  const activeYm = state.activeDate.slice(0, 7);
+  let remainDays = lastDay;
+  if (activeYm === ym) {
+    const todayDay = Number(state.activeDate.slice(8, 10));
+    remainDays = Math.max(1, lastDay - todayDay + 1);
+  }
+  return { totalTaxIn, totalTaxEx, remainDays };
+}
+
+function saveHojinSettings() {
+  state.ashikiri = Number(document.getElementById('ashikiriInput').value || 0);
+  state.rate = Number(document.getElementById('rateInput').value || 0);
+  saveState();
+  renderDaily();
+  renderCalendar();
+}
+
+function renderDaily() {
+  document.getElementById('currentDate').value = state.activeDate;
+  const list = state.rides[state.activeDate] || [];
+  const total = list.reduce((sum, r) => sum + Number(r.fare || 0), 0);
+  const taxEx = Math.floor(total / 1.1);
+  const count = list.length;
+  const avg = count ? Math.round(total / count) : 0;
+
+  document.getElementById('todaySalesTaxIn').textContent = yen(total);
+  document.getElementById('todaySalesTaxEx').textContent = `税抜 ${yen(taxEx)}`;
+  document.getElementById('todayCount').textContent = `${count}回`;
+  document.getElementById('todayAvg').textContent = `平均 ${yen(avg)}`;
+
+  const ym = state.activeDate.slice(0, 7);
+  const { totalTaxIn, remainDays } = calcMonthStats(ym);
+  const remainAshikiri = Math.max(0, state.ashikiri - totalTaxIn);
+  const needPerDay = Math.ceil(remainAshikiri / remainDays);
+  document.getElementById('dailyToAshikiri').textContent = remainAshikiri > 0 ? yen(remainAshikiri) : '達成！';
+  document.getElementById('dailyNeedPerDay').textContent = remainAshikiri > 0 ? yen(needPerDay) : '¥0';
+
+  const box = document.getElementById('rideList');
+  if (!list.length) {
+    box.innerHTML = '<div class="note">まだデータがありません。</div>';
+    return;
+  }
+  box.innerHTML = list.map((r, i) => `
+    <div class="ride-item">
+      <div>
+        <div><strong>${r.type}</strong>　${yen(r.fare)}</div>
+        ${r.memo ? `<div class="ride-meta">${r.memo}</div>` : ''}
+      </div>
+      <button type="button" class="btn-del" onclick="deleteRide(${i})">削除</button>
+    </div>
+  `).join('');
+}
+
+function renderCalendar() {
+  const calMonthEl = document.getElementById('calMonth');
+  if (!calMonthEl.value) calMonthEl.value = state.activeDate.slice(0, 7);
+  const ym = calMonthEl.value;
+
+  const { totalTaxIn, totalTaxEx, remainDays } = calcMonthStats(ym);
+  document.getElementById('monthSalesTaxIn').textContent = yen(totalTaxIn);
+  document.getElementById('monthSalesTaxEx').textContent = `税抜 ${yen(totalTaxEx)}`;
+  document.getElementById('remainDays').textContent = `${remainDays}日`;
+
+  const remainAshikiri = Math.max(0, state.ashikiri - totalTaxIn);
+  const needPerDay = Math.ceil(remainAshikiri / remainDays);
+  const salary = Math.round(totalTaxEx * (state.rate / 100));
+
+  document.getElementById('calToAshikiri').textContent = remainAshikiri > 0 ? yen(remainAshikiri) : '達成！';
+  document.getElementById('calNeedPerDay').textContent = remainAshikiri > 0 ? yen(needPerDay) : '¥0';
+  document.getElementById('calSalary').textContent = yen(salary);
+  document.getElementById('calSalaryNote').textContent = `税抜売上 ${yen(totalTaxEx)} × ${state.rate}％`;
+
+  const days = Object.keys(state.rides)
+    .filter(d => d.startsWith(ym) && state.rides[d].length > 0)
+    .sort();
+  const listEl = document.getElementById('calDayList');
+  if (!days.length) {
+    listEl.innerHTML = '<div class="note">この月のデータはありません。</div>';
+    return;
+  }
+  listEl.innerHTML = days.map(d => {
+    const sum = state.rides[d].reduce((s, r) => s + Number(r.fare || 0), 0);
+    const sub = state.mode === 'hojin' ? `<span class="ride-meta">（税抜 ${yen(Math.floor(sum / 1.1))}）</span>` : '';
+    return `<div class="ride-item"><span>${d}（${state.rides[d].length}回）</span><strong>${yen(sum)} ${sub}</strong></div>`;
+  }).join('');
+}
+
+document.getElementById('ashikiriInput').value = state.ashikiri;
+document.getElementById('rateInput').value = state.rate;
+setMode(state.mode);
+</script>
+</body>
+</html>
