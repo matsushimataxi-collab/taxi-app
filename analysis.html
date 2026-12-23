@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>分析1・予想と推移</title>
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
+  <style>
+    body{margin:0;padding:12px;background:#0d0d0f;color:#f3f4f6;font-family:-apple-system,sans-serif;}
+    .wrap{max-width:640px;margin:0 auto;}
+    .top-banner{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:12px;border:1px solid #2d2d36;display:block;margin-bottom:10px;background:#16161a;}
+    .nav{display:flex;gap:6px;margin-bottom:12px;overflow-x:auto;}
+    .nav a{color:#fff;background:#1f1f25;border:1px solid #2d2d36;padding:8px 12px;border-radius:10px;text-decoration:none;font-size:13px;white-space:nowrap;}
+    .nav a.active{background:#f97316;border-color:#f97316;font-weight:700;}
+    .card{background:#16161a;border:1px solid #2d2d36;border-radius:12px;padding:12px;margin-bottom:12px;}
+    .row-top{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;}
+    input,button{background:#1f1f25;color:#fff;border:1px solid #2d2d36;border-radius:10px;padding:8px 10px;font-size:14px;box-sizing:border-box;}
+    .tax-switch{display:flex;gap:6px;}
+    .tax-btn{padding:7px 12px;font-size:12px;font-weight:700;border-radius:8px;cursor:pointer;color:#9ca3af;}
+    .tax-btn.active{background:#f97316;border-color:#f97316;color:#fff;}
+    .kpi{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px;}
+    .kpi div{background:#1f1f25;border:1px solid #2d2d36;border-radius:8px;padding:9px;text-align:center;}
+    .kpi span{display:block;font-size:11px;color:#9ca3af;}
+    .kpi b{font-size:15px;font-variant-numeric:tabular-nums;}
+    .sub{font-size:11px;color:#9ca3af;margin-top:6px;line-height:1.5;}
+    .section-title{font-size:13px;font-weight:700;color:#fb923c;margin-bottom:8px;}
+    .bar-row{display:grid;grid-template-columns:46px 1fr 84px;gap:8px;align-items:center;margin-bottom:7px;font-size:12px;}
+    .bar-track{height:14px;background:#1f1f25;border-radius:999px;overflow:hidden;border:1px solid #2d2d36;}
+    .bar-fill{height:100%;background:#f97316;border-radius:999px;}
+    .bar-val{text-align:right;font-variant-numeric:tabular-nums;font-weight:700;}
+    .trend-list{display:flex;flex-direction:column;gap:5px;max-height:300px;overflow-y:auto;}
+    .trend-item{display:flex;justify-content:space-between;align-items:center;background:#1f1f25;border:1px solid #2d2d36;border-radius:8px;padding:7px 10px;font-size:12px;}
+    .trend-date{color:#9ca3af;font-variant-numeric:tabular-nums;}
+    .trend-amt{font-weight:700;color:#fb923c;font-variant-numeric:tabular-nums;}
+    .badge-done{font-size:10px;color:#4ade80;margin-left:6px;}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <img src="top_banner.jpg" alt="個人・法人タクシー日報" class="top-banner" onerror="this.style.display='none'" />
+
+    <nav class="nav">
+      <a href="index.html">日報</a>
+      <a href="calendar.html">カレンダー</a>
+      <a class="active" href="analysis.html">分析1</a>
+      <a href="analysis2.html">分析2</a>
+    </nav>
+
+    <div class="card">
+      <div class="row-top">
+        <input type="month" id="ymInput" />
+        <div class="tax-switch">
+          <button type="button" class="tax-btn active" id="btnTaxIn" onclick="setTaxMode('in')">税込</button>
+          <button type="button" class="tax-btn" id="btnTaxEx" onclick="setTaxMode('ex')">税抜÷1.1</button>
+        </div>
+      </div>
+
+      <div class="kpi">
+        <div><span>月間実績</span><b id="monthActual">0円</b></div>
+        <div><span>着地予想</span><b id="monthForecast">0円</b></div>
+        <div><span>目標との差</span><b id="goalDiff">-</b></div>
+      </div>
+      <div class="sub" id="paceNote"></div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">曜日別 平均売上（全期間）</div>
+      <div id="dowBars"></div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">この月の日別推移（全記録・完了マーク付き）</div>
+      <div class="trend-list" id="dayTrend"></div>
+    </div>
+  </div>
+
+  <script>
+    const KEY = 'taxi_sales_app_v2';
+    const GOAL_KEY = 'taxi_annual_goals_v1';
+    const WORK_DAYS_KEY = 'taxi_work_days_v1';
+    const COMPLETED_KEY = 'taxi_completed_days_v1';
+    const MODE_KEY = 'taxiAppMode';
+
+    const ymInput = document.getElementById('ymInput');
+    const now = new Date();
+    ymInput.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+    let taxMode = localStorage.getItem(MODE_KEY) === 'hojin' ? 'ex' : 'in';
+
+    function setTaxMode(m) {
+      taxMode = m === 'ex' ? 'ex' : 'in';
+      document.getElementById('btnTaxIn').classList.toggle('active', taxMode === 'in');
+      document.getElementById('btnTaxEx').classList.toggle('active', taxMode === 'ex');
+      render();
+    }
+
+    const adj = (n) => taxMode === 'ex' ? Math.floor(Number(n || 0) / 1.1) : Math.round(Number(n || 0));
+    const fmt = (n) => Number(n || 0).toLocaleString('ja-JP') + '円';
+
+    const normDate = (raw) => {
+      const m = String(raw || '').trim().match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+      if (!m) return '';
+      return `${m[1]}-${String(Number(m[2])).padStart(2, '0')}-${String(Number(m[3])).padStart(2, '0')}`;
+    };
+
+    const loadTrips = () => {
+      try {
+        const s = JSON.parse(localStorage.getItem(KEY) || '{}');
+        return Array.isArray(s.trips) ? s.trips : [];
+      } catch { return []; }
+    };
+
+    const loadCompleted = () => {
+      try {
+        const m = JSON.parse(localStorage.getItem(COMPLETED_KEY) || '{}');
+        const out = {};
+        if (m && typeof m === 'object') {
+          for (const [k, v] of Object.entries(m)) {
+            const nd = normDate(k);
+            if (nd && v) out[nd] = true;
+          }
+        }
+        return out;
+      } catch { return {}; }
+    };
+
+    const getMonthlyTarget = (ym) => {
+      try {
+        const raw = JSON.parse(localStorage.getItem(GOAL_KEY) || '{}');
+        const months = raw.months || {};
+        const years = raw.years || raw;
+        const mVal = Number(months[ym] || 0);
+        if (mVal > 0) return { target: mVal, src: '月間目標' };
+        const yVal = Number(years[ym.slice(0, 4)] || 0);
+        if (yVal > 0) return { target: Math.round(yVal / 12), src: '年間÷12' };
+      } catch {}
+      return { target: 0, src: '' };
+    };
+
+    function render() {
+      const ym = ymInput.value || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      const completedMap = loadCompleted();
+      const trips = loadTrips();
+
+      const dayTotals = new Map();
+      for (const t of trips) {
+        const ds = normDate(t.date);
+        if (!ds) continue;
+        dayTotals.set(ds, (dayTotals.get(ds) || 0) + Number(t.fare || 0));
+      }
+
+      // 月間実績（完了分優先、なければ全記録ベースで表示）
+      const monthEntries = [...dayTotals.entries()]
+        .filter(([ds, v]) => ds.startsWith(ym + '-') && v > 0)
+        .sort((a, b) => a[0].localeCompare(b[0]));
+
+      const doneEntries = monthEntries.filter(([ds]) => completedMap[ds]);
+      const baseEntries = doneEntries.length ? doneEntries : monthEntries;
+      const actualRaw = baseEntries.reduce((a, [, v]) => a + v, 0);
+      const activeDays = baseEntries.length;
+
+      const workMap = (() => { try { return JSON.parse(localStorage.getItem(WORK_DAYS_KEY) || '{}'); } catch { return {}; } })();
+      const workDays = Number(workMap[ym]) || 22;
+      const avgPerDay = activeDays ? actualRaw / activeDays : 0;
+      const forecastRaw = activeDays ? Math.round(avgPerDay * Math.max(activeDays, workDays)) : 0;
+
+      const { target: rawTarget, src } = getMonthlyTarget(ym);
+      const adjActual = adj(actualRaw);
+      const adjForecast = adj(forecastRaw);
+      const adjTarget = rawTarget > 0 ? adj(rawTarget) : 0;
+
+      document.getElementById('monthActual').textContent = fmt(adjActual);
+      document.getElementById('monthForecast').textContent = fmt(adjForecast);
+
+      const diffEl = document.getElementById('goalDiff');
+      if (adjTarget > 0) {
+        const diff = adjForecast - adjTarget;
+        diffEl.textContent = (diff >= 0 ? '+' : '') + fmt(diff);
+        diffEl.style.color = diff >= 0 ? '#4ade80' : '#fb923c';
+        document.getElementById('paceNote').textContent =
+          `基準: ${doneEntries.length ? '完了分' : '全記録'} ${activeDays}日 / 乗務目安 ${workDays}日 / ${src} ${fmt(adjTarget)}（${taxMode === 'ex' ? '税抜' : '税込'}）`;
+      } else {
+        diffEl.textContent = '未設定';
+        diffEl.style.color = '#9ca3af';
+        document.getElementById('paceNote').textContent =
+          `基準: ${doneEntries.length ? '完了分' : '全記録'} ${activeDays}日 / 乗務目安 ${workDays}日（目標はカレンダーで設定）`;
+      }
+
+      // 曜日別平均
+      const dowNames = ['日', '月', '火', '水', '木', '金', '土'];
+      const dowSum = Array(7).fill(0);
+      const dowCnt = Array(7).fill(0);
+      for (const [ds, v] of dayTotals.entries()) {
+        if (v <= 0) continue;
+        const [y, m, d] = ds.split('-').map(Number);
+        const dow = new Date(y, m - 1, d).getDay();
+        dowSum[dow] += v;
+        dowCnt[dow] += 1;
+      }
+      const dowAvgs = dowNames.map((name, i) => ({
+        name,
+        avg: dowCnt[i] ? adj(dowSum[i] / dowCnt[i]) : 0,
+        cnt: dowCnt[i]
+      }));
+      const maxDow = Math.max(1, ...dowAvgs.map(x => x.avg));
+      document.getElementById('dowBars').innerHTML = dowAvgs.map(x => {
+        const pct = Math.round((x.avg / maxDow) * 100);
+        return `<div class="bar-row"><span>${x.name}曜</span><div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div><span class="bar-val">${x.cnt ? fmt(x.avg) : '-'}</span></div>`;
+      }).join('');
+
+      // 日別推移
+      const trendEl = document.getElementById('dayTrend');
+      if (!monthEntries.length) {
+        trendEl.innerHTML = '<div class="sub">この月の乗車データはありません。</div>';
+      } else {
+        trendEl.innerHTML = monthEntries.slice().reverse().map(([ds, v]) => {
+          const isDone = Boolean(completedMap[ds]);
+          return `<a class="trend-item" style="text-decoration:none;color:inherit;" href="index.html?date=${ds}">
+            <span class="trend-date">${ds}${isDone ? '<span class="badge-done">完了</span>' : ''}</span>
+            <span class="trend-amt">${fmt(adj(v))}</span>
+          </a>`;
+        }).join('');
+      }
+    }
+
+    document.getElementById('btnTaxIn').classList.toggle('active', taxMode === 'in');
+    document.getElementById('btnTaxEx').classList.toggle('active', taxMode === 'ex');
+    ymInput.onchange = render;
+    render();
+  </script>
+</body>
+</html>
